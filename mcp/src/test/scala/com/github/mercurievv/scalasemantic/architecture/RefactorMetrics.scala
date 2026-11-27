@@ -19,8 +19,6 @@ object RefactorMetrics:
   private val Epsilon = 1e-9
   private val JUse = """\bJ(Ops)?\.""".r
   private val MutRef = """AtomicReference\[|ConcurrentHashMap\[""".r
-  private val VarDecl =
-    """^\s*((private|protected)(\[\w+\])?\s+|final\s+|override\s+|lazy\s+|@volatile\s+)*var\s""".r
   private val Throw = """\bthrow\b""".r
   private val Null = """\bnull\b""".r
   private val Try = """Try\(|try \{""".r
@@ -42,6 +40,17 @@ object RefactorMetrics:
       else Nil
     }
 
+  private def isMainDoc(doc: scala.meta.internal.semanticdb.TextDocument): Boolean =
+    doc.uri.contains("/src/main/")
+
+  /** Class/object-level `var`s, from SemanticDB: non-local VAR symbols (setters `x_=` excluded). */
+  private def memberVars(index: SemanticIndex): Int =
+    index.symbols.valuesIterator.count(si =>
+      !si.symbol.startsWith("local") && !si.symbol.endsWith("_=().") &&
+        si.kind != SymbolInformation.Kind.PARAMETER &&
+        (si.properties & SymbolInformation.Property.VAR.value) != 0
+    )
+
   private def isAbstract(info: SymbolInformation): Boolean =
     info.kind == SymbolInformation.Kind.TRAIT || info.kind == SymbolInformation.Kind.INTERFACE ||
       (info.kind == SymbolInformation.Kind.CLASS &&
@@ -52,7 +61,9 @@ object RefactorMetrics:
   private def fromCompositionRoot(sym: String): Boolean = compositionRoots.exists(sym.startsWith)
 
   def snapshot(root: Path): MetricsSnapshot =
-    val index = SemanticIndex.fromProject(root.toString)
+    val full = SemanticIndex.fromProject(root.toString)
+    // main sources only: test code must not feed Ca/Ce/layer/cohesion/distance or the var count
+    val index = SemanticIndex(full.documents.filter(isMainDoc))
     val analyzer = Analyzer(index)
     val st: StructureResult = analyzer.structure()
     val prod = productModules.toSet
@@ -126,7 +137,7 @@ object RefactorMetrics:
       jUses = count(JUse, lines),
       cloneGroups = dupGroups.size,
       crossModuleClones = dupGroups.count(g => g.map(l => moduleOfUri(l._1)).size > 1),
-      mutableGlobals = count(MutRef, lines) + lines.count(l => VarDecl.findFirstIn(l).isDefined),
+      mutableGlobals = count(MutRef, lines) + memberVars(index),
       throws = count(Throw, lines),
       nulls = count(Null, lines),
       tries = count(Try, lines)
