@@ -251,3 +251,39 @@ class TokenMetricsSuite extends munit.FunSuite:
         "token metrics markdown table is stale"
       )
   }
+
+  private val goldenDir = root.resolve("mcp/src/test/resources/docs-golden")
+  private val responseSizePath = root.resolve("reports/refactor-metrics/response-size.json")
+
+  private def goldenSizes: Map[String, Int] =
+    Files
+      .list(goldenDir)
+      .iterator()
+      .asScala
+      .filter(_.getFileName.toString.endsWith(".json"))
+      .map(p => p.getFileName.toString -> approxTokens(Files.readString(p)))
+      .toMap
+
+  test("write response-size ratchet") {
+    assume(
+      sys.env.get("SCALASEMANTIC_WRITE_RATCHET").contains("1"),
+      "set SCALASEMANTIC_WRITE_RATCHET=1"
+    )
+    val sizes = goldenSizes.toList.sortBy(_._1).map((k, v) => k -> Json.fromInt(v))
+    Files.writeString(responseSizePath, Json.obj(sizes*).spaces2 + "\n")
+  }
+
+  test("no golden response grew") {
+    assert(Files.exists(responseSizePath), s"missing ratchet file $responseSizePath")
+    val ratchet = io.circe.parser
+      .decode[Map[String, Int]](Files.readString(responseSizePath))
+      .fold(e => fail(e.getMessage), identity)
+    val sizes = goldenSizes
+    assert(sizes.nonEmpty, "no golden files found")
+    sizes.foreach { (name, size) =>
+      assert(
+        size <= ratchet.getOrElse(name, 0),
+        s"$name grew: $size > ${ratchet.getOrElse(name, 0)}"
+      )
+    }
+  }
