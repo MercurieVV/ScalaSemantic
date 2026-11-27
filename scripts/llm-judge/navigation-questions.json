@@ -1,0 +1,83 @@
+[
+  {
+    "id": "rename-edits",
+    "question": "Where is the list of text edits for the rename_plan tool computed?",
+    "expectedFiles": [
+      "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/Analyzer.scala:692"
+    ],
+    "expectedAnswer": "Analyzer.renamePlan"
+  },
+  {
+    "id": "server-state",
+    "question": "Where is the MCP server's mutable state (current workspace/index) held and mutated?",
+    "expectedFiles": [
+      "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/Mcp.scala:52"
+    ],
+    "expectedAnswer": "Mcp object AtomicReference state"
+  },
+  {
+    "id": "find-usages-field",
+    "question": "I want to add a new field to the find_usages tool output. Which files must change?",
+    "expectedFiles": [
+      "wire/src/main/scala/com/github/mercurievv/scalasemantic/wire/api/FindUsagesResult.scala:22",
+      "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/McpTools.scala:1233"
+    ],
+    "expectedAnswer": "FindUsagesResult wire type and McpTools construction"
+  },
+  {
+    "id": "pc-classpath",
+    "question": "Where is the classpath for the presentation compiler resolved for a given file?",
+    "expectedFiles": [
+      "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/Mcp.scala:482"
+    ],
+    "expectedAnswer": "Mcp.classpathFor"
+  },
+  {
+    "id": "input-schema",
+    "question": "How and where is a tool's JSON input schema produced?",
+    "expectedFiles": [
+      "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/TypedTool.scala:12"
+    ],
+    "expectedAnswer": "TypedTool derives via tapir"
+  },
+  {
+    "id": "sem-strip",
+    "question": "Where does annotated_source write mode strip the /*SEM:...:SEM*/ blocks?",
+    "expectedFiles": [
+      "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/SourceSentinel.scala:81"
+    ],
+    "expectedAnswer": "SourceSentinel.strip"
+  },
+  {
+    "id": "empty-index-hint",
+    "question": "Where is the \"SemanticDB index is empty\" hint added to tool results?",
+    "expectedFiles": [
+      "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/McpTools.scala:102"
+    ],
+    "expectedAnswer": "McpToolsSupport index-empty hint"
+  },
+  {
+    "id": "structure-layers",
+    "question": "Where are the structural layers (longest-path depth) of the structure tool computed?",
+    "expectedFiles": [
+      "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/graph/GraphMetrics.scala:77"
+    ],
+    "expectedAnswer": "GraphMetrics.layers"
+  },
+  {
+    "id": "implicit-chain",
+    "question": "Where is the implicit chain traced for trace_implicit_chain?",
+    "expectedFiles": [
+      "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/Analyzer.scala:1411"
+    ],
+    "expectedAnswer": "Analyzer.traceImplicitChain"
+  },
+  {
+    "id": "dup-groups",
+    "question": "Where are duplication groups formed for the duplications analysis?",
+    "expectedFiles": [
+      "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/DuplicationAnalyzer.scala:85"
+    ],
+    "expectedAnswer": "DuplicationAnalyzer group building"
+  }
+]
