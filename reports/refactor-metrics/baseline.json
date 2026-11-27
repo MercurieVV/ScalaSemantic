@@ -1,0 +1,46 @@
+{
+  "maxFileLines" : 2579,
+  "filesOver400" : 8,
+  "forbiddenEdgeRefs" : 35,
+  "forbiddenEdges" : [
+    "analysis->wire",
+    "mcp->core",
+    "mcp->launcher",
+    "mcp->pc"
+  ],
+  "moduleCycles" : 0,
+  "maxMainScc" : 1,
+  "maxLayer" : 13,
+  "maxEfferent" : 45,
+  "maxHub" : 990,
+  "cohesion" : {
+    "domain" : 0.5452380952380952,
+    "mcp" : 0.9301977231875375,
+    "wire" : 0.5793269230769231,
+    "analysis" : 0.592391304347826,
+    "pc" : 0.4567901234567901,
+    "core" : 0.15270935960591134,
+    "launcher" : 0.7310924369747899
+  },
+  "mainSequenceDistance" : {
+    "domain" : 0.9876543209876543,
+    "mcp" : 0.015873015873015817,
+    "wire" : 0.6216216216216217,
+    "analysis" : 0.11549295774647883,
+    "pc" : 0.6666666666666667,
+    "core" : 1.0,
+    "launcher" : 0.8461538461538461
+  },
+  "customInTop10Centrality" : [
+    "com/github/mercurievv/scalasemantic/mcp/J.",
+    "com/github/mercurievv/scalasemantic/mcp/J.V#",
+    "com/github/mercurievv/scalasemantic/mcp/JOps."
+  ],
+  "jUses" : 350,
+  "cloneGroups" : 13,
+  "crossModuleClones" : 2,
+  "mutableGlobals" : 12,
+  "throws" : 4,
+  "nulls" : 20,
+  "tries" : 25
+}
