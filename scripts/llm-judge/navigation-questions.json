@@ -5,7 +5,10 @@
     "expectedFiles": [
       "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/Analyzer.scala:692"
     ],
-    "expectedAnswer": "Analyzer.renamePlan"
+    "expectedAnswer": "Analyzer.renamePlan",
+    "expectedSymbols": [
+      "renamePlan"
+    ]
   },
   {
     "id": "server-state",
@@ -13,7 +16,10 @@
     "expectedFiles": [
       "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/Mcp.scala:52"
     ],
-    "expectedAnswer": "Mcp object AtomicReference state"
+    "expectedAnswer": "Mcp object AtomicReference state",
+    "expectedSymbols": [
+      "state"
+    ]
   },
   {
     "id": "find-usages-field",
@@ -22,7 +28,10 @@
       "wire/src/main/scala/com/github/mercurievv/scalasemantic/wire/api/FindUsagesResult.scala:22",
       "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/McpTools.scala:1233"
     ],
-    "expectedAnswer": "FindUsagesResult wire type and McpTools construction"
+    "expectedAnswer": "FindUsagesResult wire type and McpTools construction",
+    "expectedSymbols": [
+      "FindUsagesResult"
+    ]
   },
   {
     "id": "pc-classpath",
@@ -30,7 +39,10 @@
     "expectedFiles": [
       "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/Mcp.scala:482"
     ],
-    "expectedAnswer": "Mcp.classpathFor"
+    "expectedAnswer": "Mcp.classpathFor",
+    "expectedSymbols": [
+      "classpathFor"
+    ]
   },
   {
     "id": "input-schema",
@@ -38,7 +50,10 @@
     "expectedFiles": [
       "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/TypedTool.scala:12"
     ],
-    "expectedAnswer": "TypedTool derives via tapir"
+    "expectedAnswer": "TypedTool derives via tapir",
+    "expectedSymbols": [
+      "TypedTool"
+    ]
   },
   {
     "id": "sem-strip",
@@ -46,7 +61,10 @@
     "expectedFiles": [
       "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/SourceSentinel.scala:81"
     ],
-    "expectedAnswer": "SourceSentinel.strip"
+    "expectedAnswer": "SourceSentinel.strip",
+    "expectedSymbols": [
+      "SourceSentinel"
+    ]
   },
   {
     "id": "empty-index-hint",
@@ -54,7 +72,10 @@
     "expectedFiles": [
       "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/McpTools.scala:102"
     ],
-    "expectedAnswer": "McpToolsSupport index-empty hint"
+    "expectedAnswer": "McpToolsSupport index-empty hint",
+    "expectedSymbols": [
+      "McpToolsSupport|indexEmptyHint|withCoverageHint"
+    ]
   },
   {
     "id": "structure-layers",
@@ -62,7 +83,10 @@
     "expectedFiles": [
       "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/graph/GraphMetrics.scala:77"
     ],
-    "expectedAnswer": "GraphMetrics.layers"
+    "expectedAnswer": "GraphMetrics.layers",
+    "expectedSymbols": [
+      "layers"
+    ]
   },
   {
     "id": "implicit-chain",
@@ -70,7 +94,10 @@
     "expectedFiles": [
       "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/Analyzer.scala:1411"
     ],
-    "expectedAnswer": "Analyzer.traceImplicitChain"
+    "expectedAnswer": "Analyzer.traceImplicitChain",
+    "expectedSymbols": [
+      "traceImplicitChain"
+    ]
   },
   {
     "id": "dup-groups",
@@ -78,6 +105,9 @@
     "expectedFiles": [
       "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/DuplicationAnalyzer.scala:85"
     ],
-    "expectedAnswer": "DuplicationAnalyzer group building"
+    "expectedAnswer": "DuplicationAnalyzer group building",
+    "expectedSymbols": [
+      "DuplicationGroup|DuplicationAnalyzer"
+    ]
   }
 ]

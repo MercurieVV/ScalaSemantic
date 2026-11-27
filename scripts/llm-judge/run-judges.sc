@@ -269,9 +269,9 @@ def scoreJson(os: Vector[Outcome]): ujson.Obj =
   )
 
 // J6
-final case class Question(id: String, question: String, expectedFiles: List[String])
+final case class Question(id: String, question: String, expectedFiles: List[String], expectedSymbols: List[String])
 val questions = ujson.read(os.read(dir / "navigation-questions.json")).arr.toList
-  .map(q => Question(q("id").str, q("question").str, q("expectedFiles").arr.toList.map(_.str)))
+  .map(q => Question(q("id").str, q("question").str, q("expectedFiles").arr.toList.map(_.str), q("expectedSymbols").arr.toList.map(_.str)))
   .take(cfg.questions.getOrElse(Int.MaxValue))
 
 def pathPart(s: String): String = s.replaceAll(":\\d+(?::\\d+)?$", "")
@@ -280,16 +280,19 @@ def navPrompt(q: Question): String =
   prompt("J6").replace("<q>", q.question) +
     "\nRead-only: do not modify any file. Do not read anything under scripts/llm-judge, reports/, docs/superpowers or .superpowers.\n"
 
-// Correct = every expected file path appears among the answer's cited files.
+// Correct = every expected file path is cited AND every expected symbol appears in the answer.
 def correct(q: Question, text: String): Boolean =
   val answerFiles = extractJson(text).flatMap(_.obj.get("files")).flatMap(_.arrOpt).toList.flatten.flatMap(_.strOpt).map(pathPart)
-  q.expectedFiles.map(pathPart).forall(e => answerFiles.exists(a => a == e || a.endsWith(e) || e.endsWith(a)))
+  val filesOk = q.expectedFiles.map(pathPart).forall(e => answerFiles.exists(a => a == e || a.endsWith(e) || e.endsWith(a)))
+  // every expectedSymbols entry ("a|b" = any of) must appear in the answer text or cited locations
+  val symbolsOk = q.expectedSymbols.forall(s => s.split('|').exists(text.contains))
+  filesOk && symbolsOk
 
 def navTask(j: Judge, q: Question): Future[ujson.Obj] = Future {
   val r = j.nav(navPrompt(q))
   tick()
   r match
-    case Right(rep) => ujson.Obj("id" -> q.id, "correct" -> correct(q, rep.text), "toolCalls" -> rep.toolCalls, "tokens" -> rep.tokens)
+    case Right(rep) => ujson.Obj("id" -> q.id, "correct" -> correct(q, rep.text), "toolCalls" -> rep.toolCalls, "tokens" -> rep.tokens, "answer" -> rep.text.take(1500))
     case Left(e)    => ujson.Obj("id" -> q.id, "correct" -> false, "toolCalls" -> 0, "tokens" -> 0, "error" -> e.take(200))
 }
 
@@ -356,4 +359,7 @@ def merged: ujson.Obj =
 os.makeDir.all(reportPath / os.up)
 os.write.over(reportPath, ujson.write(merged, indent = 2) + "\n")
 System.err.println(s"[llm-judge] wrote reports/llm-judge/${cfg.label}.json")
-sys.exit(0)
+// non-zero when every judge call of this run errored (e.g. quota / 429): the report would hold no scores
+val navFailed = navigation.nonEmpty && navigation.forall((_, a) => a.arr.nonEmpty && a.arr.forall(_.obj.contains("error")))
+val allFailed = (outcomes.nonEmpty && outcomes.forall(_.result.isLeft)) || navFailed
+sys.exit(if allFailed then 1 else 0)
