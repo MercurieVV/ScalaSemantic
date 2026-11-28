@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
@@ -56,7 +57,10 @@ class McpPcSuite extends munit.FunSuite:
     java.nio.file.Files.writeString(file, source)
 
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val pcTools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
+      val pcTools = McpTools.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
       val resp = Mcp.handle(
         req(
           "tools/call",
@@ -98,7 +102,10 @@ class McpPcSuite extends munit.FunSuite:
     java.nio.file.Files.writeString(file, source)
 
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val pcTools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
+      val pcTools = McpTools.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
       def outline(args: Json): Json =
         val resp = Mcp.handle(
           req("tools/call", J.obj("name" -> "document_outline", "arguments" -> args)),
@@ -591,7 +598,10 @@ class McpPcSuite extends munit.FunSuite:
     java.nio.file.Files.writeString(file, source)
 
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val pcTools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
+      val pcTools = McpTools.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
       def pcCall(tool: String, args: Json): Json =
         val resp =
           Mcp.handle(req("tools/call", J.obj("name" -> tool, "arguments" -> args)), pcTools)
@@ -641,7 +651,10 @@ class McpPcSuite extends munit.FunSuite:
         |""".stripMargin
     java.nio.file.Files.writeString(file, source)
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
+      val tools = McpTools.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
       val line = 3; val character = source.linesIterator.toList(3).indexOf("???")
       val resp = Mcp.handle(
         req(
@@ -679,7 +692,10 @@ class McpPcSuite extends munit.FunSuite:
         |""".stripMargin
     java.nio.file.Files.writeString(file, source)
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
+      val tools = McpTools.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
       val line = 3; val character = source.linesIterator.toList(3).indexOf("???")
       val resp = Mcp.handle(
         req(
@@ -712,7 +728,7 @@ class McpPcSuite extends munit.FunSuite:
       // the same file, compiled into the index: the "no compiled SemanticDB entry" hint is false
       val index =
         backend.overlay(new SemanticIndex(Vector.empty), file.toUri, source, "Holes.scala")
-      val tools = McpTools.all(Analyzer(index, Some(backend)), root)
+      val tools = McpTools.all(Analyzer(AnalysisContext(index, Some(backend))), root)
       val line = 3; val character = source.linesIterator.toList(3).indexOf("???")
       val resp = Mcp.handle(
         req(
@@ -742,7 +758,10 @@ class McpPcSuite extends munit.FunSuite:
         |""".stripMargin
     java.nio.file.Files.writeString(file, source)
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
+      val tools = McpTools.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
       val line = 2; val character = source.linesIterator.toList(2).indexOf("comment")
       val resp = Mcp.handle(
         req(
@@ -776,7 +795,10 @@ class McpPcSuite extends munit.FunSuite:
         |""".stripMargin
     java.nio.file.Files.writeString(file, source)
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
+      val tools = McpTools.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
       val resp = Mcp.handle(
         req(
           "tools/call",
@@ -801,7 +823,7 @@ class McpPcSuite extends munit.FunSuite:
 
   test("hole_context: without a classpath the tool returns the no-classpath error") {
     val root = java.nio.file.Files.createTempDirectory("mcp-hole-nocp").nn
-    val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty)), root)
+    val tools = McpTools.all(Analyzer(AnalysisContext(new SemanticIndex(Vector.empty))), root)
     val resp = Mcp.handle(
       req(
         "tools/call",
@@ -830,7 +852,10 @@ class McpPcSuite extends munit.FunSuite:
         |""".stripMargin
     java.nio.file.Files.writeString(file, source)
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
+      val tools = McpTools.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
       val resp = Mcp.handle(
         req(
           "tools/call",
@@ -873,7 +898,10 @@ class McpPcSuite extends munit.FunSuite:
         |""".stripMargin
     java.nio.file.Files.writeString(file, source)
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
+      val tools = McpTools.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
       val resp = Mcp.handle(
         req(
           "tools/call",
@@ -922,7 +950,10 @@ class McpPcSuite extends munit.FunSuite:
     java.nio.file.Files.writeString(file1, source1)
     java.nio.file.Files.writeString(file2, source2)
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
+      val tools = McpTools.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
       val resp = Mcp.handle(
         req(
           "tools/call",
@@ -968,7 +999,10 @@ class McpPcSuite extends munit.FunSuite:
         |""".stripMargin
     java.nio.file.Files.writeString(file, source)
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
+      val tools = McpTools.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
       val resp = Mcp.handle(
         req(
           "tools/call",
@@ -993,7 +1027,7 @@ class McpPcSuite extends munit.FunSuite:
 
   test("resolve_references: without a classpath the tool returns the no-classpath error") {
     val root = java.nio.file.Files.createTempDirectory("mcp-refs-nocp").nn
-    val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty)), root)
+    val tools = McpTools.all(Analyzer(AnalysisContext(new SemanticIndex(Vector.empty))), root)
     val resp = Mcp.handle(
       req(
         "tools/call",

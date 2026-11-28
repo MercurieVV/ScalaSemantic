@@ -1,10 +1,9 @@
 package com.github.mercurievv.scalasemantic.analysis
 
 import com.github.mercurievv.scalasemantic.analysis.graph.StructureMetrics
+import com.github.mercurievv.scalasemantic.analysis.render.TypeRenderer
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.model.InputTypes.*
-import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
-import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import stainless.annotation.pure
 
 import java.net.URI
@@ -18,15 +17,15 @@ import scala.meta.internal.semanticdb as s
   * SemanticDB in memory (error-tolerant, no compile needed) and overlays it, so the position-local
   * tools can answer about a buffer that has been edited since — or never — compiled.
   *
-  * The stateless query primitives (rendering, symbol/scope/package lookups, glob predicates,
-  * implicit resolution) live in [[AnalyzerHelpers]]; the methods here orchestrate them into tool
-  * results.
+  * Everything it reads is its [[AnalysisContext]]; [[withBuffer]] / [[bufferOnly]] return a new
+  * analyzer over a new context, so every query sees the buffer. Type and signature rendering lives
+  * in [[render.TypeRenderer]]; the remaining stateless query primitives (symbol/scope/package
+  * lookups, glob predicates, implicit resolution) live in [[AnalyzerHelpers]]; the methods here
+  * orchestrate them into tool results.
   */
-final class Analyzer(
-    index: SemanticIndex,
-    pc: Option[PresentationCompilerBackend] = None,
-    pcSelector: Option[String => Option[PresentationCompilerBackend]] = None
-):
+final class Analyzer(val ctx: AnalysisContext):
+
+  import ctx.index
 
   private val h = AnalyzerHelpers(index)
 
@@ -35,12 +34,16 @@ final class Analyzer(
     * information at all rather than another file's.
     */
   private def helpersFor(doc: s.TextDocument): AnalyzerHelpers =
-    AnalyzerHelpers(
-      index,
-      doc.symbols.iterator.filter(si => index.isLocal(si.symbol)).map(si => si.symbol -> si).toMap
-    )
-  private val backendFor: String => Option[PresentationCompilerBackend] =
-    pcSelector.getOrElse(_ => pc)
+    AnalyzerHelpers(index, localsOf(doc))
+
+  private val tr = TypeRenderer(index)
+
+  /** [[tr]] that also resolves `doc`'s own locals — see [[helpersFor]]. */
+  private def rendererFor(doc: s.TextDocument): TypeRenderer =
+    TypeRenderer(index, localsOf(doc))
+
+  private def localsOf(doc: s.TextDocument): Map[String, s.SymbolInformation] =
+    doc.symbols.iterator.filter(si => index.isLocal(si.symbol)).map(si => si.symbol -> si).toMap
 
   /** True when no `*.semanticdb` file was found/loaded at all — SemanticDB likely isn't enabled or
     * the project hasn't been compiled yet, as opposed to a query simply matching nothing.
@@ -66,10 +69,9 @@ final class Analyzer(
     * describe a single file. Without a PC backend this is a no-op returning `this`.
     */
   def withBuffer(fileUri: URI, code: String, docUri: String): Analyzer =
-    backendFor(docUri) match
-      case Some(backend) =>
-        new Analyzer(backend.overlay(index, fileUri, code, docUri), pc, pcSelector)
-      case None => this
+    ctx.overlay(fileUri, code, docUri) match
+      case Some(overlaid) => Analyzer(overlaid)
+      case None           => this
 
   /** [[withBuffer]] keyed by the file's own uri (the simple single-file case). */
   def withBuffer(uri: URI, code: String): Analyzer =
@@ -82,9 +84,7 @@ final class Analyzer(
     * document. `None` when there is no PC backend (the caller falls back to the disk index).
     */
   def bufferOnly(fileUri: URI, code: String, docUri: String): Option[Analyzer] =
-    backendFor(docUri).map(backend =>
-      new Analyzer(SemanticIndex(Vector(backend.semanticdb(fileUri, code, docUri))))
-    )
+    ctx.bufferOnly(fileUri, code, docUri).map(Analyzer(_))
 
   /** The typed-hole query (spec 2026-09-21-typed-hole-context-design §1) for the live `code` of the
     * file at `fileUri` (keyed `docUri`) at a 0-based character `offset`, answered by the module
@@ -99,8 +99,7 @@ final class Analyzer(
       docUri: String,
       offset: Int
   ): Option[HoleContextResult] =
-    backendFor(docUri).map { backend =>
-      val r = backend.holes.at(fileUri, code, offset)
+    ctx.holesAt(fileUri, code, docUri, offset).map { r =>
       HoleContextMapping.from(
         r,
         sym => symbolDefinitionRange(sym).isDefined,
@@ -259,8 +258,8 @@ final class Analyzer(
     index.info(symbol).map(_.signature) match
       case Some(_: s.MethodSignature) =>
         methodSignatureOf(symbol).map(_.rendered).getOrElse("")
-      case Some(v: s.ValueSignature) => s": ${h.renderType(v.tpe)}"
-      case Some(t: s.TypeSignature)  => h.renderTypeSignature(t)
+      case Some(v: s.ValueSignature) => s": ${tr.renderType(v.tpe)}"
+      case Some(t: s.TypeSignature)  => tr.renderTypeSignature(t)
       case _                         => ""
 
   /** Dotted fully-qualified name built from `symbol`'s owner chain's display names (every enclosing
@@ -526,6 +525,7 @@ final class Analyzer(
       sourceLines: IndexedSeq[String]
   ): List[SourceAnnotation] =
     val h = helpersFor(doc)
+    val tr = rendererFor(doc)
     def rangeKey(r: s.Range): (Int, Int, Int) = (r.startLine, r.startCharacter, r.endCharacter)
     def contains(outer: s.Range, inner: s.Range): Boolean =
       outer.startLine <= inner.startLine && outer.endLine >= inner.endLine &&
@@ -534,7 +534,7 @@ final class Analyzer(
     val typeApps = doc.synthetics.iterator.flatMap { syn =>
       syn.tree match
         case t: s.TypeApplyTree =>
-          val args = t.typeArguments.map(h.renderType).mkString("[", ", ", "]")
+          val args = t.typeArguments.map(tr.renderType).mkString("[", ", ", "]")
           t.function match
             case s.SelectTree(q, Some(id)) =>
               h.typeApplyOriginalRange(q).map { r =>
@@ -851,6 +851,7 @@ final class Analyzer(
     val name = methodName.value
     index.document(docUri).map { doc =>
       val h = helpersFor(doc)
+      val tr = rendererFor(doc)
       def inSelection(r: s.Range): Boolean =
         range.contains(r.startLine, r.startCharacter, r.endLine, r.endCharacter)
       def afterSelection(r: s.Range): Boolean =
@@ -873,7 +874,7 @@ final class Analyzer(
         .sortBy(o => o.range.map(r => (r.startLine, r.startCharacter)).getOrElse((0, 0)))
         .map(_.symbol)
         .distinct
-        .map(sym => ExtractBinding(h.localName(sym), h.localTypeText(sym)))
+        .map(sym => ExtractBinding(h.localName(sym), tr.localTypeText(sym)))
 
       // Returns: locals DEFINED inside the selection that are still READ after it.
       val readAfter = occ.iterator
@@ -887,7 +888,7 @@ final class Analyzer(
         .sortBy(o => o.range.map(r => (r.startLine, r.startCharacter)).getOrElse((0, 0)))
         .map(_.symbol)
         .distinct
-        .map(sym => ExtractBinding(h.localName(sym), h.localTypeText(sym)))
+        .map(sym => ExtractBinding(h.localName(sym), tr.localTypeText(sym)))
 
       // The method the selection sits in: nearest preceding method definition in the file.
       val enclosing = occ
@@ -1051,12 +1052,12 @@ final class Analyzer(
             val params = h
               .scopeInfos(Some(scope))
               .map { p =>
-                Parameter(p.displayName, h.renderType(h.valueType(p)), h.isImplicit(p))
+                Parameter(p.displayName, tr.renderType(tr.valueType(p)), tr.isImplicit(p))
               }
               .toList
             ParameterList(params, params.nonEmpty && params.forall(_.isImplicit))
           }.toList
-          val ret = h.renderType(m.returnType)
+          val ret = tr.renderType(m.returnType)
           Some(
             MethodSignature(
               sym,
@@ -1064,7 +1065,7 @@ final class Analyzer(
               tparams,
               plists,
               ret,
-              h.renderMethod(name, tparams, plists, ret)
+              tr.renderMethod(name, tparams, plists, ret)
             )
           )
         case v: s.ValueSignature =>
@@ -1073,7 +1074,7 @@ final class Analyzer(
             if (props & s.SymbolInformation.Property.VAR.value) != 0 then "var"
             else if (props & s.SymbolInformation.Property.LAZY.value) != 0 then "lazy val"
             else "val"
-          val tpe = h.renderType(v.tpe)
+          val tpe = tr.renderType(v.tpe)
           Some(MethodSignature(sym, name, Nil, Nil, tpe, s"$keyword $name: $tpe"))
         case _ => None
     }
@@ -1177,7 +1178,7 @@ final class Analyzer(
           h.location(docUri, occ.range),
           occ.symbol,
           index.displayName(occ.symbol),
-          h.typeString(occ.symbol)
+          tr.typeString(occ.symbol)
         )
       }
       .ensuring(res => res.forall(_.location.uri == uri.value))
@@ -1390,7 +1391,7 @@ final class Analyzer(
     val candidates = h.implicitsProducing(sym).map { si =>
       ImplicitCandidate(
         h.symbolRef(si.symbol),
-        h.renderType(h.producedType(si)),
+        tr.renderType(h.producedType(si)),
         fromExplicitImport = false
       )
     }
@@ -1427,7 +1428,7 @@ final class Analyzer(
             val produced = h.implicitsProducing(tpe)
             val newSteps = produced.map { si =>
               val deps = h.implicitDependencyHeads(si)
-              ImplicitChainStep(h.symbolRef(si.symbol), h.renderType(h.producedType(si)), deps)
+              ImplicitChainStep(h.symbolRef(si.symbol), tr.renderType(h.producedType(si)), deps)
             }
             val nextTypes = produced.flatMap(h.implicitDependencyHeads)
             loop(rest ::: nextTypes, tpe :: seenTypes, steps ::: newSteps)
@@ -1500,21 +1501,21 @@ final class Analyzer(
       else
         val candidates = typeSymbolForName(target.name).toList.flatMap { head =>
           h.implicitsProducing(head).flatMap { si =>
-            val produced = parseType(h.renderType(h.producedType(si)))
-            unify(produced, target, h.typeParameterNames(si), Map.empty).map(si -> _)
+            val produced = parseType(tr.renderType(h.producedType(si)))
+            unify(produced, target, tr.typeParameterNames(si), Map.empty).map(si -> _)
           }
         }
         val renderedCandidates = candidates.map { (si, _) =>
           ImplicitCandidate(
             h.symbolRef(si.symbol),
-            h.renderType(h.producedType(si)),
+            tr.renderType(h.producedType(si)),
             fromExplicitImport = false
           )
         }
         val chosen = candidates match
           case (si, bindings) :: Nil =>
             val children = h.implicitDependencyTypes(si).map { dep =>
-              build(substitute(parseType(h.renderType(dep)), bindings), seen + targetText)
+              build(substitute(parseType(tr.renderType(dep)), bindings), seen + targetText)
             }
             ImplicitTree(
               targetText,
@@ -1638,7 +1639,7 @@ final class Analyzer(
       !index.isMethod(sym) && !index.isType(sym) && !index.isPackage(sym)
 
     def headType(sym: String): Option[String] =
-      index.info(sym).map(h.valueType).flatMap(h.parentSymbol)
+      index.info(sym).map(tr.valueType).flatMap(h.parentSymbol)
 
     def widened(from: String, to: String): Boolean =
       (headType(from), headType(to)) match
@@ -1656,7 +1657,7 @@ final class Analyzer(
       ValueFlowNode(
         sym,
         index.displayName(sym),
-        h.typeString(sym),
+        tr.typeString(sym),
         definitionLocation(sym),
         depth,
         encMethodSym.map(index.displayName),
@@ -1742,7 +1743,7 @@ final class Analyzer(
                   // desugars to an implicit `(using TC[A])` parameter) — all surface here as the
                   // same underlying mechanism, an implicit parameter occurrence.
                   val relation =
-                    if index.info(p).exists(h.isImplicit) then "passed_as_implicit"
+                    if index.info(p).exists(tr.isImplicit) then "passed_as_implicit"
                     else "passed_as_arg"
                   Flow(relation, Some(p), at, Some(pName), coPars)
                 case None => Flow("passed_as_arg", None, at)
@@ -1876,6 +1877,7 @@ final class Analyzer(
       .groupMap(_._1)(_._2)
 
 object Analyzer:
+
   /** The output bound on [[Analyzer.resolveReferences]]: a whole-file answer over a large file
     * would otherwise be unbounded. Rows past it are counted in `omitted`, never silently dropped.
     */

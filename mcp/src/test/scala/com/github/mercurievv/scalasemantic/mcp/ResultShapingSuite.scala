@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
@@ -94,7 +95,8 @@ class ResultShapingSuite extends ScalaCheckSuite:
   // ---- through the real tools/call path ----------------------------------------------------
 
   private val root: Path = Paths.get(".")
-  private val tools: List[Tool] = Mcp.toolsFor(Analyzer(SemanticIndex.fromProject(".")), root)
+  private val tools: List[Tool] =
+    Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
   private val Members = SemSym.typeOf[FindUsagesResult]
 
   // Straight to the function `tools/call` uses, with this suite's own tool instances: going through

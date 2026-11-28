@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
@@ -31,7 +32,10 @@ class AnnotatedSourcePcFallbackSuite extends munit.FunSuite:
     java.nio.file.Files.writeString(file, Source)
 
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
+      val tools = McpTools.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
       val res = tools
         .find(_.name == "annotated_source")
         .getOrElse(fail("no annotated_source"))
@@ -52,7 +56,7 @@ class AnnotatedSourcePcFallbackSuite extends munit.FunSuite:
     java.nio.file.Files.writeString(root.resolve(uri), source)
     val md5 = McpToolsSupport.md5Hex(source.getBytes(java.nio.charset.StandardCharsets.UTF_8).nn)
     val docs = Vector(s.TextDocument(uri = uri, md5 = md5))
-    val tools = Mcp.toolsFor(Analyzer(SemanticIndex(docs)), root)
+    val tools = Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex(docs))), root)
     val res = tools
       .find(_.name == "annotated_source")
       .getOrElse(fail("no annotated_source"))

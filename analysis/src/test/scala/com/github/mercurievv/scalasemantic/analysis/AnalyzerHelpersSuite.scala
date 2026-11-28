@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.analysis
 
+import com.github.mercurievv.scalasemantic.analysis.render.TypeRenderer
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
@@ -15,6 +16,7 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
 
   private val emptyIndex = SemanticIndex.fromRoots(Nil)
   private val h = AnalyzerHelpers(emptyIndex)
+  private val tr = TypeRenderer(emptyIndex)
 
   private def ref(symbol: String, args: s.Type*): s.Type =
     s.TypeRef(s.Type.Empty, symbol, args.toList)
@@ -98,10 +100,10 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
   test("isImplicit reads the IMPLICIT property bit"):
     def info(props: Int) =
       s.SymbolInformation(symbol = "a/x.", properties = props)
-    assert(h.isImplicit(info(s.SymbolInformation.Property.IMPLICIT.value)))
-    assert(!h.isImplicit(info(0)))
+    assert(tr.isImplicit(info(s.SymbolInformation.Property.IMPLICIT.value)))
+    assert(!tr.isImplicit(info(0)))
     assert(
-      h.isImplicit(info(s.SymbolInformation.Property.IMPLICIT.value | 1)),
+      tr.isImplicit(info(s.SymbolInformation.Property.IMPLICIT.value | 1)),
       "bit set among others"
     )
 
@@ -184,7 +186,7 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
   test("localTypeText renders the type, or '?' when SemanticDB recorded none"):
     val typed = sigInfo("local0", s.SymbolInformation.Kind.LOCAL, "a", s.ValueSignature(IntT))
     val untyped = sigInfo("local1", s.SymbolInformation.Kind.LOCAL, "b", s.NoSignature)
-    val lh = AnalyzerHelpers(
+    val lh = TypeRenderer(
       new SemanticIndex(Vector(s.TextDocument(uri = "l.scala", symbols = Vector(typed, untyped)))),
       Map("local0" -> typed, "local1" -> untyped)
     )
@@ -207,9 +209,9 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
         s.TextDocument(uri = "other.scala", symbols = Vector(theirs))
       )
     )
-    assertEquals(AnalyzerHelpers(index, Map("local0" -> mine)).localTypeText("local0"), "String")
+    assertEquals(TypeRenderer(index, Map("local0" -> mine)).localTypeText("local0"), "String")
     assertEquals(
-      AnalyzerHelpers(index).localTypeText("local0"),
+      TypeRenderer(index).localTypeText("local0"),
       "?",
       "without the document's locals, a local has no type rather than another file's"
     )
@@ -331,26 +333,26 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
   private val AnyT = ref("scala/Any#")
 
   test("renderTypeSignature: transparent alias renders as '= RHS'"):
-    assertEquals(h.renderTypeSignature(typeSig(lo = IntT, hi = IntT)), "= Int")
+    assertEquals(tr.renderTypeSignature(typeSig(lo = IntT, hi = IntT)), "= Int")
 
   test("renderTypeSignature: both bounds trivial (Nothing/Any) falls back to explicit form"):
-    assertEquals(h.renderTypeSignature(typeSig(lo = NothingT, hi = AnyT)), ">: Nothing <: Any")
+    assertEquals(tr.renderTypeSignature(typeSig(lo = NothingT, hi = AnyT)), ">: Nothing <: Any")
 
   test("renderTypeSignature: non-trivial lower bound only renders '>: Lo'"):
     val loSym = ref("a/Lo#")
-    assertEquals(h.renderTypeSignature(typeSig(lo = loSym, hi = AnyT)), ">: Lo")
+    assertEquals(tr.renderTypeSignature(typeSig(lo = loSym, hi = AnyT)), ">: Lo")
 
   test("renderTypeSignature: non-trivial upper bound only renders '<: Hi'"):
     val hiSym = ref("a/Hi#")
-    assertEquals(h.renderTypeSignature(typeSig(lo = NothingT, hi = hiSym)), "<: Hi")
+    assertEquals(tr.renderTypeSignature(typeSig(lo = NothingT, hi = hiSym)), "<: Hi")
 
   test("renderTypeSignature: distinct non-trivial bounds render both, space-separated"):
     val loSym = ref("a/Lo#")
     val hiSym = ref("a/Hi#")
-    assertEquals(h.renderTypeSignature(typeSig(lo = loSym, hi = hiSym)), ">: Lo <: Hi")
+    assertEquals(tr.renderTypeSignature(typeSig(lo = loSym, hi = hiSym)), ">: Lo <: Hi")
 
   test("renderTypeSignature: type parameters render as a bracketed prefix"):
-    val rendered = h.renderTypeSignature(
+    val rendered = tr.renderTypeSignature(
       typeSig(lo = NothingT, hi = AnyT, tparams = List(typeParam("T")))
     )
     assertEquals(rendered, "[T] >: Nothing <: Any")
@@ -428,15 +430,15 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
   test("renderType: a type lambda that only eta-expands a constructor renders as the constructor"):
     // `Console.make[IO]`: SemanticDB records the `IO` passed for `F[_]` as `[A] =>> IO[A]`.
     val io = lambda("[A]" -> "A")(ref("cats/effect/IO#", ref("[A]")))
-    assertEquals(h.renderType(io), "IO")
-    assertEquals(h.renderType(ref("cats/effect/std/Console#", io)), "Console[IO]")
+    assertEquals(tr.renderType(io), "IO")
+    assertEquals(tr.renderType(ref("cats/effect/std/Console#", io)), "Console[IO]")
 
   test("renderType: a partially applied constructor keeps its lambda, never an empty slot"):
     val resourceIO =
       lambda("[A]" -> "A")(ref("cats/effect/kernel/Resource#", ref("cats/effect/IO#"), ref("[A]")))
-    assertEquals(h.renderType(resourceIO), "[A] =>> Resource[IO, A]")
+    assertEquals(tr.renderType(resourceIO), "[A] =>> Resource[IO, A]")
     assertEquals(
-      h.renderType(
+      tr.renderType(
         ref("cats/effect/kernel/Outcome#", resourceIO, ref("java/lang/Throwable#"), IntT)
       ),
       "Outcome[[A] =>> Resource[IO, A], Throwable, Int]"
@@ -444,7 +446,7 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
 
   test("renderType: a lambda whose arguments are not its parameters in order is not a constructor"):
     val flipped = lambda("[A]" -> "A", "[B]" -> "B")(ref("scala/Tuple2#", ref("[B]"), ref("[A]")))
-    assertEquals(h.renderType(flipped), "[A, B] =>> Tuple2[B, A]")
+    assertEquals(tr.renderType(flipped), "[A, B] =>> Tuple2[B, A]")
 
   // --- #354: ascriptions on a later line of the signature -----------------------------------------
 

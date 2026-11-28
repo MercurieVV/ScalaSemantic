@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
@@ -17,7 +18,8 @@ import java.nio.file.Paths
 class BatchToolSuite extends ScalaCheckSuite:
 
   private val root: Path = Paths.get(".")
-  private val tools: List[Tool] = Mcp.toolsFor(Analyzer(SemanticIndex.fromProject(".")), root)
+  private val tools: List[Tool] =
+    Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
   private val batch: Tool = tools.find(_.name == "batch").getOrElse(fail("no batch tool"))
 
   private def call(tool: String, args: (String, J.V)*): Json =

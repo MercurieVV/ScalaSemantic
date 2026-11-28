@@ -1,5 +1,9 @@
 package com.github.mercurievv.scalasemantic.architecture
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
+import com.github.mercurievv.scalasemantic.analysis.Analyzer
+import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
+
 import java.nio.file.Paths
 
 /** Dogfood ratchet: no architecture metric may get worse than
@@ -10,6 +14,7 @@ class ArchitectureSuite extends munit.FunSuite:
   override val munitTimeout = scala.concurrent.duration.Duration(240, "s")
 
   private lazy val current = RefactorMetrics.snapshot(Paths.get("."))
+  private lazy val analyzer = Analyzer(AnalysisContext(SemanticIndex.fromProject(".")))
   private lazy val ratchet =
     MetricsSnapshot.read(Paths.get("reports/refactor-metrics/ratchet.json"))
 
@@ -29,3 +34,29 @@ class ArchitectureSuite extends munit.FunSuite:
     )
     val worseCohesion = b.copy(cohesion = b.cohesion.view.mapValues(_ - 0.1).toMap)
     assertEquals(RefactorMetrics.ratchetViolations(worseCohesion, b).size, b.cohesion.size)
+
+  private val AnalysisPkg = "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/"
+
+  test("render methods live in TypeRenderer"):
+    val az = analyzer
+    val movedNames = List(
+      "typeString",
+      "renderMethod",
+      "renderType",
+      "renderLambda",
+      "typeRefSymbol",
+      "renderTypeSignature",
+      "renderConstant",
+      "localTypeText",
+      "typeParameterNames",
+      "valueType",
+      "isImplicit"
+    )
+    val defined = ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}render/")
+    val missing = movedNames.filterNot(n => defined.exists(_.endsWith(s"TypeRenderer#$n().")))
+    assertEquals(missing, Nil)
+    assert(defined.exists(_.endsWith("TypeRenderer.MaxSignatureLines.")), defined.toString)
+    val stale = ArchitectureRules
+      .symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}AnalyzerHelpers.scala")
+      .filter(sym => movedNames.exists(n => sym.endsWith(s"#$n().")))
+    assertEquals(stale, Nil, "moved, not copied")

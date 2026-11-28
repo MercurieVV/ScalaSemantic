@@ -3,6 +3,7 @@ package com.github.mercurievv.scalasemantic.analysis
 import com.github.mercurievv.scalasemantic.model.InputTypes.*
 import com.github.mercurievv.scalasemantic.model.MoveImport
 import com.github.mercurievv.scalasemantic.model.SymbolKind
+import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
 import scala.meta.internal.semanticdb as s
@@ -13,7 +14,7 @@ import scala.meta.internal.semanticdb as s
   */
 class AnalyzerSuite extends munit.FunSuite:
 
-  private val az = Analyzer(SemanticIndex.fromProject("."))
+  private val az = Analyzer(AnalysisContext(SemanticIndex.fromProject(".")))
 
   private val Animal = "com/github/mercurievv/scalasemantic/fixtures/Animal#"
   private val Dog = "com/github/mercurievv/scalasemantic/fixtures/Dog#"
@@ -277,7 +278,7 @@ class AnalyzerSuite extends munit.FunSuite:
         occ("pkgA/Foo#", s.SymbolOccurrence.Role.REFERENCE, 1)
       )
     )
-    val mz = new Analyzer(new SemanticIndex(Vector(docA, docB)))
+    val mz = Analyzer(AnalysisContext(new SemanticIndex(Vector(docA, docB))))
     val p = mz.movePlan(sym("pkgA/Foo#"), pkg("pkgC/"))
     // the definition's own file moves with it (no import edit there); only Bar.scala needs one
     assertEquals(p.imports, List(MoveImport("b/Bar.scala", "pkgA.Foo", "pkgC.Foo")))
@@ -346,4 +347,36 @@ class AnalyzerSuite extends munit.FunSuite:
       s"rename must cover the companion/constructor sites, got ${plan.editCount} edits"
     )
     assert(plan.edits.forall(_.newText == "Purchase"))
+  }
+
+  // --- buffer-derived services ------------------------------------------------
+
+  private lazy val bufferWorkspace = java.nio.file.Files.createTempDirectory("analyzer-buffer").nn
+  private lazy val backend =
+    PresentationCompilerBackend.fromCurrentJvm(workspace = Some(bufferWorkspace))
+  override def afterAll(): Unit = backend.close()
+
+  test("outline of an unindexed buffer via SourceService") {
+    val code =
+      """package demo
+        |
+        |class Kennel:
+        |  def adopt(name: String): Int = name.length
+        |""".stripMargin
+    val file = bufferWorkspace.resolve("Kennel.scala").nn
+    val _ = java.nio.file.Files.writeString(file, code)
+    val docUri = "demo/Kennel.scala"
+    val uri = DocumentUri.from(docUri).fold(fail(_), identity)
+    val withPc = Analyzer(AnalysisContext(az.ctx.index, Some(backend)))
+    assertEquals(withPc.outline(uri), None, "the buffer is not in the disk index")
+
+    val overlaid = withPc.withBuffer(file.toUri, code, docUri)
+    val pcOnly = withPc.bufferOnly(file.toUri, code, docUri).getOrElse(fail("no PC backend"))
+    List("withBuffer" -> overlaid, "bufferOnly" -> pcOnly).foreach { (how, live) =>
+      assert(live.ctx.index.document(docUri).isDefined, s"$how: the context holds the buffer")
+      val top = live.outline(uri).getOrElse(fail(s"$how: no outline for the buffer"))
+      val kennel = top.find(_.name == "Kennel").getOrElse(fail(s"$how: no Kennel in $top"))
+      assertEquals(kennel.children.map(_.name), List("adopt"), how)
+    }
+    assert(overlaid.findSymbol("Animal").nonEmpty, "withBuffer keeps the disk index")
   }

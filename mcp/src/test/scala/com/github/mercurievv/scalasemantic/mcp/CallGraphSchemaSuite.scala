@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
@@ -15,7 +16,8 @@ import java.nio.file.Paths
 class CallGraphSchemaSuite extends munit.FunSuite:
 
   private val root: Path = Paths.get(".")
-  private val tools: List[Tool] = Mcp.toolsFor(Analyzer(SemanticIndex.fromProject(".")), root)
+  private val tools: List[Tool] =
+    Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
   private def tool(name: String): Tool = tools.find(_.name == name).getOrElse(fail(s"no $name"))
   private def call(name: String, args: (String, J.V)*): Json =
     tool(name).run(J.obj(args*))

@@ -51,7 +51,7 @@ class AnalyzerToolsPropertySuite extends munit.ScalaCheckSuite:
           si(s"f/Sym$idx#", s.SymbolInformation.Kind.CLASS, name)
         }
         val idx = SemanticIndex(Vector(doc("f.scala", symbols)))
-        val az = Analyzer(idx)
+        val az = Analyzer(AnalysisContext(idx))
         val limit = PositiveInt.from(symbols.size + 1, "limit").getOrElse(PositiveInt.DefaultLimit)
         val results = az.findSymbol(query, limit = limit)
 
@@ -166,7 +166,8 @@ class AnalyzerToolsPropertySuite extends munit.ScalaCheckSuite:
             Option.when(spec.refRangeless)(s.SymbolOccurrence(None, sym, REF))
           ).flatten
       }
-      val az = Analyzer(SemanticIndex(Vector(docWithOccs("ex.scala", symbols, occs))))
+      val az =
+        Analyzer(AnalysisContext(SemanticIndex(Vector(docWithOccs("ex.scala", symbols, occs)))))
       val range = SourceRange.from(2, 0, 5, 0).fold(err => fail(err), identity)
       val name = ScalaIdentifier.from("gen0").fold(err => fail(err), identity)
       val docUri = DocumentUri.from("ex.scala").fold(err => fail(err), identity)

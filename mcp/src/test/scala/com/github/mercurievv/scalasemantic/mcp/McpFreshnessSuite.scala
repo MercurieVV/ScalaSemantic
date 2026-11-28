@@ -101,6 +101,36 @@ class McpFreshnessSuite extends munit.FunSuite:
     }
   }
 
+  // Every service group (symbols, source, structure) is derived from the one AnalysisContext of
+  // the rebuilt analyzer, so none of them may keep answering from the index captured before.
+  test("every service group sees a symbol added after rebuild") {
+    val root = Files.createTempDirectory("mcp-stale-groups").nn
+    writeSemanticdb(root, "Alpha.scala", doc("Alpha.scala", "Alpha", "demo/Alpha#"))
+
+    withServerState(root) { builds =>
+      assertEquals(call("find_symbol", J.obj("query" -> "Beta"))("count").num, 0.0)
+
+      val beta = doc("Beta.scala", "Beta", "demo/Beta#").copy(occurrences =
+        Seq(
+          s.SymbolOccurrence(
+            Some(s.Range(0, 6, 0, 10)),
+            "demo/Beta#",
+            s.SymbolOccurrence.Role.DEFINITION
+          )
+        )
+      )
+      writeSemanticdb(root, "Beta.scala", beta)
+
+      val found = call("find_symbol", J.obj("query" -> "Beta"))
+      assertEquals(found("count").num, 1.0, "symbols: find_symbol")
+      val usages = call("find_usages", J.obj("symbol" -> "demo/Beta#"))
+      assertEquals(usages("definitions").arr.size, 1, "symbols: find_usages")
+      val outline = call("document_outline", J.obj("uri" -> "Beta.scala"))
+      assertEquals(outline("outline")(0)("name").str, "Beta", "source: document_outline")
+      assertEquals(builds.get(), 2, "one rebuild serves every group")
+    }
+  }
+
   test("an unchanged semanticdb tree is never rebuilt") {
     val root = Files.createTempDirectory("mcp-fresh").nn
     writeSemanticdb(root, "Alpha.scala", doc("Alpha.scala", "Alpha", "demo/Alpha#"))

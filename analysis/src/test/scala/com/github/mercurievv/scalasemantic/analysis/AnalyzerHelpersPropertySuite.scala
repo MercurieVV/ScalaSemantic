@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.analysis
 
+import com.github.mercurievv.scalasemantic.analysis.render.TypeRenderer
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import com.github.mercurievv.scalasemantic.testing.PropertyGens
@@ -40,6 +41,7 @@ import scala.util.Try
 class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
 
   private val h = AnalyzerHelpers(SemanticIndex.fromRoots(Nil))
+  private val tr = TypeRenderer(SemanticIndex.fromRoots(Nil))
   private val IMPLICIT_BIT = s.SymbolInformation.Property.IMPLICIT.value
 
   // ---------------------------------------------------------------------------
@@ -120,16 +122,16 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
   property("isImplicit: true iff the IMPLICIT bit is set in properties"):
     forAll(Gen.chooseNum(0, 255)) { bits =>
       val info = s.SymbolInformation(symbol = "a/x.", properties = bits)
-      h.isImplicit(info) == ((bits & IMPLICIT_BIT) != 0)
+      tr.isImplicit(info) == ((bits & IMPLICIT_BIT) != 0)
     }
 
   property("isImplicit: setting only the IMPLICIT bit makes it true"):
     val info = s.SymbolInformation(symbol = "a/x.", properties = IMPLICIT_BIT)
-    h.isImplicit(info)
+    tr.isImplicit(info)
 
   property("isImplicit: zero properties means not implicit"):
     val info = s.SymbolInformation(symbol = "a/x.", properties = 0)
-    !h.isImplicit(info)
+    !tr.isImplicit(info)
 
   // ---------------------------------------------------------------------------
   // packageDotted
@@ -399,41 +401,41 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
 
   property("renderType never throws for any generated type shape, however deeply nested"):
     forAll(genType(4)) { t =>
-      Try(h.renderType(t)).isSuccess
+      Try(tr.renderType(t)).isSuccess
     }
 
   property(
     "renderType(TypeRef) renders the symbol's simple name, bracketing recursively-rendered args iff non-empty"
   ):
     forAll(Gen.oneOf(leafNames), Gen.listOf(genType(1))) { (name, args) =>
-      val rendered = h.renderType(refOf(name, args))
+      val rendered = tr.renderType(refOf(name, args))
       if args.isEmpty then rendered == name
-      else rendered == args.map(h.renderType).mkString(s"$name[", ", ", "]")
+      else rendered == args.map(tr.renderType).mkString(s"$name[", ", ", "]")
     }
 
   property("renderType(ByNameType(t)) always prefixes '=> ' onto the inner rendering"):
     forAll(genType(2)) { t =>
-      h.renderType(s.ByNameType(t)) == s"=> ${h.renderType(t)}"
+      tr.renderType(s.ByNameType(t)) == s"=> ${tr.renderType(t)}"
     }
 
   property("renderType(RepeatedType(t)) always suffixes '*' onto the inner rendering"):
     forAll(genType(2)) { t =>
-      h.renderType(s.RepeatedType(t)) == s"${h.renderType(t)}*"
+      tr.renderType(s.RepeatedType(t)) == s"${tr.renderType(t)}*"
     }
 
   property("renderType(WithType) joins renders with ' with '"):
     forAll(Gen.listOfN(3, genType(1))) { ts =>
-      h.renderType(s.WithType(ts)) == ts.map(h.renderType).mkString(" with ")
+      tr.renderType(s.WithType(ts)) == ts.map(tr.renderType).mkString(" with ")
     }
 
   property("renderType(IntersectionType) joins renders with ' & '"):
     forAll(Gen.listOfN(3, genType(1))) { ts =>
-      h.renderType(s.IntersectionType(ts)) == ts.map(h.renderType).mkString(" & ")
+      tr.renderType(s.IntersectionType(ts)) == ts.map(tr.renderType).mkString(" & ")
     }
 
   property("renderType(UnionType) joins renders with ' | '"):
     forAll(Gen.listOfN(3, genType(1))) { ts =>
-      h.renderType(s.UnionType(ts)) == ts.map(h.renderType).mkString(" | ")
+      tr.renderType(s.UnionType(ts)) == ts.map(tr.renderType).mkString(" | ")
     }
 
   property(
@@ -445,47 +447,47 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
         case 1 => s.ExistentialType(t, None)
         case 2 => s.UniversalType(None, t)
         case _ => s.StructuralType(t, None)
-      h.renderType(wrapped) == h.renderType(t)
+      tr.renderType(wrapped) == tr.renderType(t)
     }
 
   property("renderType(ConstantType(c)) delegates to renderConstant(c) for any constant"):
     forAll(genConstant) { c =>
-      h.renderType(s.ConstantType(c)) == h.renderConstant(c)
+      tr.renderType(s.ConstantType(c)) == tr.renderConstant(c)
     }
 
   property("renderConstant(IntConstant) renders as the plain decimal number"):
     forAll(Gen.chooseNum(Int.MinValue, Int.MaxValue)) { v =>
-      h.renderConstant(s.IntConstant(v)) == v.toString
+      tr.renderConstant(s.IntConstant(v)) == v.toString
     }
 
   property("renderConstant(LongConstant) renders with an 'L' suffix"):
     forAll(Gen.chooseNum(Long.MinValue, Long.MaxValue)) { v =>
-      h.renderConstant(s.LongConstant(v)) == s"${v}L"
+      tr.renderConstant(s.LongConstant(v)) == s"${v}L"
     }
 
   property("renderConstant(FloatConstant) renders with an 'f' suffix"):
     forAll(Gen.chooseNum(Float.MinValue, Float.MaxValue)) { v =>
-      h.renderConstant(s.FloatConstant(v)) == s"${v}f"
+      tr.renderConstant(s.FloatConstant(v)) == s"${v}f"
     }
 
   property("renderConstant(DoubleConstant) renders as its plain toString"):
     forAll(Gen.chooseNum(Double.MinValue, Double.MaxValue)) { v =>
-      h.renderConstant(s.DoubleConstant(v)) == v.toString
+      tr.renderConstant(s.DoubleConstant(v)) == v.toString
     }
 
   property("renderConstant(BooleanConstant) renders 'true'/'false' for both values"):
     forAll(Gen.oneOf(true, false)) { v =>
-      h.renderConstant(s.BooleanConstant(v)) == v.toString
+      tr.renderConstant(s.BooleanConstant(v)) == v.toString
     }
 
   property("renderConstant(CharConstant) renders as a single-quoted character"):
     forAll(Gen.chooseNum(0, 0xd7ff)) { code =>
-      h.renderConstant(s.CharConstant(code)) == s"'${code.toChar}'"
+      tr.renderConstant(s.CharConstant(code)) == s"'${code.toChar}'"
     }
 
   property("renderConstant(StringConstant) renders as a double-quoted string"):
     forAll(Gen.asciiPrintableStr) { v =>
-      h.renderConstant(s.StringConstant(v)) == s"\"$v\""
+      tr.renderConstant(s.StringConstant(v)) == s"\"$v\""
     }
 
   property("renderConstant(ShortConstant/ByteConstant) render as the plain decimal number"):
@@ -493,15 +495,15 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
       Gen.chooseNum(Short.MinValue.toInt, Short.MaxValue.toInt),
       Gen.chooseNum(Byte.MinValue.toInt, Byte.MaxValue.toInt)
     ) { (sv, bv) =>
-      h.renderConstant(s.ShortConstant(sv)) == sv.toString &&
-      h.renderConstant(s.ByteConstant(bv)) == bv.toString
+      tr.renderConstant(s.ShortConstant(sv)) == sv.toString &&
+      tr.renderConstant(s.ByteConstant(bv)) == bv.toString
     }
 
   property("renderConstant(UnitConstant) is always \"Unit\""):
-    h.renderConstant(s.UnitConstant()) == "Unit"
+    tr.renderConstant(s.UnitConstant()) == "Unit"
 
   property("renderConstant(NullConstant) is always \"null\""):
-    h.renderConstant(s.NullConstant()) == "null"
+    tr.renderConstant(s.NullConstant()) == "null"
 
   property(
     "renderMethod assembles 'def name[tparams](params): ret' exactly, for arbitrary names/arities"
@@ -517,11 +519,11 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
         val prefix = if pl.isImplicit then "implicit " else ""
         pl.parameters.map(p => s"${p.name}: ${p.tpe}").mkString(s"($prefix", ", ", ")")
       }.mkString
-      h.renderMethod(name, tparams, plists, ret) == s"def $name$expectedTp$expectedPs: $ret"
+      tr.renderMethod(name, tparams, plists, ret) == s"def $name$expectedTp$expectedPs: $ret"
     }
 
   property("renderMethod's parameter list is prefixed with 'implicit ' iff that list is implicit"):
     forAll(Gen.listOf(PropertyGens.parameter), Gen.oneOf(true, false)) { (params, isImplicitList) =>
-      val out = h.renderMethod("m", Nil, List(ParameterList(params, isImplicitList)), "R")
+      val out = tr.renderMethod("m", Nil, List(ParameterList(params, isImplicitList)), "R")
       out.contains("(implicit ") == isImplicitList
     }

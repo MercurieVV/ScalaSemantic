@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
@@ -14,7 +15,8 @@ import java.nio.file.Paths
 class OutputSchemaResourcesSuite extends munit.FunSuite:
 
   private val root: Path = Paths.get(".")
-  private val tools: List[Tool] = Mcp.toolsFor(Analyzer(SemanticIndex.fromProject(".")), root)
+  private val tools: List[Tool] =
+    Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
   private val typed = List(
     "find_symbol",
     "find_usages",

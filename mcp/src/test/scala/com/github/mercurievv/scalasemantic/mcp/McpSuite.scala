@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
@@ -17,7 +18,7 @@ class McpSuite extends munit.FunSuite:
     scala.concurrent.duration.Duration("300s")
 
   private val tools = Mcp.toolsFor(
-    Analyzer(SemanticIndex.fromProject(".")),
+    Analyzer(AnalysisContext(SemanticIndex.fromProject("."))),
     java.nio.file.Paths.get(".").toAbsolutePath.nn
   )
 

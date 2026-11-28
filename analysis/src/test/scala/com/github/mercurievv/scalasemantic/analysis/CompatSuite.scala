@@ -47,7 +47,7 @@ class CompatSuite extends munit.FunSuite:
   versionDirs.foreach { dir =>
     val version = dir.getFileName.toString // e.g. "scala-2.13", "scala-3"
     val idx = SemanticIndex.fromRoots(Seq(dir))
-    val az = Analyzer(idx)
+    val az = Analyzer(AnalysisContext(idx))
 
     /** First symbol with the given display name matching the predicate. */
     def find(name: String, pred: String => Boolean): String =
@@ -150,7 +150,7 @@ class CompatSuite extends munit.FunSuite:
   corpusVersionDirs.foreach { dir =>
     val version = dir.getFileName.toString
     val idx = SemanticIndex.fromRoots(Seq(dir))
-    val az = Analyzer(idx)
+    val az = Analyzer(AnalysisContext(idx))
 
     val isType = (s: String) => s.endsWith("#")
     val isMethod = (s: String) => s.endsWith(").")

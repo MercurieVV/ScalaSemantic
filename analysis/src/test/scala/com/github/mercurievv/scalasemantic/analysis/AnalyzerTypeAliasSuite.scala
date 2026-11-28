@@ -19,7 +19,7 @@ import java.nio.file.Paths
 class AnalyzerTypeAliasSuite extends munit.FunSuite:
 
   private val index = SemanticIndex.fromProject(".")
-  private val az = Analyzer(index)
+  private val az = Analyzer(AnalysisContext(index))
 
   private val goldenPath = Paths.get(
     "analysis/src/test/resources/golden/type_alias_signatures.json"

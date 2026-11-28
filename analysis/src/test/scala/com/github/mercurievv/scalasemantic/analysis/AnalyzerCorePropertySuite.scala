@@ -46,7 +46,9 @@ class AnalyzerCorePropertySuite extends munit.ScalaCheckSuite:
 
   private def analyzer(symbols: s.SymbolInformation*): Analyzer =
     Analyzer(
-      SemanticIndex(Vector(s.TextDocument(uri = "x.scala", symbols = symbols.toVector)))
+      AnalysisContext(
+        SemanticIndex(Vector(s.TextDocument(uri = "x.scala", symbols = symbols.toVector)))
+      )
     )
 
   private def tpe(v: String) = TypeSymbol.from(v).fold(fail(_), identity)
@@ -166,7 +168,7 @@ class AnalyzerCorePropertySuite extends munit.ScalaCheckSuite:
       Gen.oneOf("callees", "callers")
     ) { case ((n, edges), rootOffset, depth, direction) =>
       val rootIdx = rootOffset % n
-      val az = Analyzer(SemanticIndex(Vector(callGraphDoc(n, edges))))
+      val az = Analyzer(AnalysisContext(SemanticIndex(Vector(callGraphDoc(n, edges)))))
       val reverseEdges: Map[Int, Set[Int]] =
         (0 until n)
           .map(j => j -> (0 until n).filter(edges.getOrElse(_, Set.empty).contains(j)).toSet)

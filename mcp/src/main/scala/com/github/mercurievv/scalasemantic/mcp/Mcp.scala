@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
@@ -57,7 +58,7 @@ object Mcp:
   private[mcp] val log = new AtomicReference[String => Unit](_ => ())
   private[mcp] val stateFactory = new AtomicReference[Path => McpState](root =>
     val index = SemanticIndex.fromProject(root.toString)
-    val az = Analyzer(index, pcSelector = None)
+    val az = Analyzer(AnalysisContext(index, pcSelector = None))
     val cov = SemanticIndex.coverage(Seq(root), index)
     new McpState(
       root,
@@ -617,7 +618,7 @@ object Mcp:
         )
         val selector = Some(backends.backendFor)
         val index = SemanticIndex.fromProject(rootPath.toString)
-        val az = Analyzer(index, pcSelector = selector)
+        val az = Analyzer(AnalysisContext(index, pcSelector = selector))
         val fp = SemanticIndex.fingerprint(Seq(rootPath))
         val cov = SemanticIndex.coverage(Seq(rootPath), index)
         new McpState(
@@ -632,7 +633,7 @@ object Mcp:
       case None =>
         log(s"PC backend disabled for $rootPath; no classpath metadata found")
         val index = SemanticIndex.fromProject(rootPath.toString)
-        val az = Analyzer(index, pcSelector = None)
+        val az = Analyzer(AnalysisContext(index, pcSelector = None))
         val fp = SemanticIndex.fingerprint(Seq(rootPath))
         val cov = SemanticIndex.coverage(Seq(rootPath), index)
         new McpState(
@@ -657,7 +658,10 @@ object Mcp:
     val tools = currentState
       .map(_.tools)
       .getOrElse(
-        toolsFor(Analyzer(SemanticIndex.fromProject(root), pcSelector = backendFor), rootPath)
+        toolsFor(
+          Analyzer(AnalysisContext(SemanticIndex.fromProject(root), pcSelector = backendFor)),
+          rootPath
+        )
       )
     log(
       s"serving from '$root' with ${tools.size} tools" +

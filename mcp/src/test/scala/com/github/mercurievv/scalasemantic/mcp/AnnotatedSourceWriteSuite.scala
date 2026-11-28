@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
@@ -15,7 +16,7 @@ import java.nio.file.Path
 class AnnotatedSourceWriteSuite extends munit.FunSuite:
 
   private def toolsIn(root: Path) =
-    Mcp.toolsFor(Analyzer(SemanticIndex(Vector.empty)), root)
+    Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex(Vector.empty))), root)
 
   private def writeFile(root: Path, name: String, content: String): Unit =
     val _ = Files.writeString(root.resolve(name), content)

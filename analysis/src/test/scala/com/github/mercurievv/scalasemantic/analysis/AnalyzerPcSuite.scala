@@ -31,7 +31,7 @@ class AnalyzerPcSuite extends munit.FunSuite:
   override def afterAll(): Unit = backend.close()
 
   // Empty disk index: everything the queries below see comes from the PC overlay alone.
-  private val az = new Analyzer(new SemanticIndex(Vector.empty), Some(backend))
+  private val az = Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend)))
 
   private def meth(value: String): MethodSymbol =
     MethodSymbol.from(value).fold(fail(_), identity)
@@ -45,7 +45,7 @@ class AnalyzerPcSuite extends munit.FunSuite:
     ScalaIdentifier.from(value).fold(fail(_), identity)
 
   test("withBuffer is a no-op without a PC backend") {
-    val plain = new Analyzer(new SemanticIndex(Vector.empty))
+    val plain = Analyzer(AnalysisContext(new SemanticIndex(Vector.empty)))
     assert(plain.withBuffer(uri, source).findSymbol("Dog").isEmpty)
   }
 
@@ -59,11 +59,13 @@ class AnalyzerPcSuite extends munit.FunSuite:
 
   test("withBuffer routes the PC backend by document uri") {
     val routedUris = java.util.concurrent.atomic.AtomicReference[List[String]](Nil)
-    val routed = new Analyzer(
-      new SemanticIndex(Vector.empty),
-      pcSelector = Some(docUri =>
-        val _ = routedUris.updateAndGet(docUri :: _)
-        Some(backend)
+    val routed = Analyzer(
+      AnalysisContext(
+        new SemanticIndex(Vector.empty),
+        pcSelector = Some(docUri =>
+          val _ = routedUris.updateAndGet(docUri :: _)
+          Some(backend)
+        )
       )
     )
 
@@ -142,7 +144,7 @@ class AnalyzerPcSuite extends munit.FunSuite:
       uri = "Other.scala",
       symbols = Seq(s.SymbolInformation(symbol = "demo/Other#", displayName = "Other"))
     )
-    val withDisk = new Analyzer(new SemanticIndex(Vector(diskDoc)), Some(backend))
+    val withDisk = Analyzer(AnalysisContext(new SemanticIndex(Vector(diskDoc)), Some(backend)))
 
     val pcOnly = withDisk.bufferOnly(uri, source, "Dog.scala").getOrElse(fail("no PC backend"))
     assert(pcOnly.findSymbol("Dog").nonEmpty, "PC-only must see the buffer")

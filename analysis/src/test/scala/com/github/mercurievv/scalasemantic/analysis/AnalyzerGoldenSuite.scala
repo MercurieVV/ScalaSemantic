@@ -23,7 +23,7 @@ import java.nio.file.Paths
   */
 class AnalyzerGoldenSuite extends munit.FunSuite:
 
-  private val az = Analyzer(SemanticIndex.fromProject("."))
+  private val az = Analyzer(AnalysisContext(SemanticIndex.fromProject(".")))
   private val Animal = "com/github/mercurievv/scalasemantic/fixtures/Animal#"
 
   private val goldenPath = Paths.get(

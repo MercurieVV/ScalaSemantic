@@ -1,0 +1,49 @@
+package com.github.mercurievv.scalasemantic.analysis
+
+import com.github.mercurievv.scalasemantic.pc.HoleContext
+import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
+import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
+
+import java.net.URI
+
+/** Everything an analysis service reads: the SemanticDB index it answers from, and the optional
+  * presentation-compiler backends that regenerate SemanticDB for a live buffer. One immutable value
+  * per [[Analyzer]] — a rebuild or a buffer overlay makes a new context, so no service can keep
+  * reading a stale index. The presentation compiler is reached only through this value.
+  *
+  * @param pc
+  *   the single PC backend, used for every document when no `pcSelector` is given
+  * @param pcSelector
+  *   routes a document uri to its module's PC backend (multi-module builds); overrides `pc`
+  */
+final class AnalysisContext(
+    val index: SemanticIndex,
+    val pc: Option[PresentationCompilerBackend] = None,
+    val pcSelector: Option[String => Option[PresentationCompilerBackend]] = None
+):
+
+  /** The PC backend that can regenerate SemanticDB for the document at `docUri`, if any. */
+  def backendFor(docUri: String): Option[PresentationCompilerBackend] =
+    pcSelector.fold(pc)(_(docUri))
+
+  /** This context with `code` (the live contents of the file at `fileUri`) overlaid onto the index
+    * as the document `docUri`, keeping the PC backends. `None` without a backend for `docUri`.
+    */
+  def overlay(fileUri: URI, code: String, docUri: String): Option[AnalysisContext] =
+    backendFor(docUri).map(backend =>
+      AnalysisContext(backend.overlay(index, fileUri, code, docUri), pc, pcSelector)
+    )
+
+  /** A context over JUST the PC's regenerated document for `fileUri` (keyed `docUri`), without the
+    * disk index or any PC backend. `None` without a backend for `docUri`.
+    */
+  def bufferOnly(fileUri: URI, code: String, docUri: String): Option[AnalysisContext] =
+    backendFor(docUri).map(backend =>
+      AnalysisContext(SemanticIndex(Vector(backend.semanticdb(fileUri, code, docUri))))
+    )
+
+  /** The PC's typed-hole answer for `code` at a 0-based character `offset`. `None` without a
+    * backend for `docUri`.
+    */
+  def holesAt(fileUri: URI, code: String, docUri: String, offset: Int): Option[HoleContext.Result] =
+    backendFor(docUri).map(_.holes.at(fileUri, code, offset))

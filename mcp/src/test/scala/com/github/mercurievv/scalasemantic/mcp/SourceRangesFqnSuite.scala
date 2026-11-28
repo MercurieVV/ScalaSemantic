@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
@@ -16,7 +17,7 @@ import java.nio.file.Paths
 class SourceRangesFqnSuite extends munit.FunSuite:
 
   private val root = Paths.get(".").nn
-  private val tools = Mcp.toolsFor(Analyzer(SemanticIndex.fromProject(".")), root)
+  private val tools = Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
   private def call(args: Json): Json =
     tools.find(_.name == "source_ranges").getOrElse(fail("no source_ranges")).run(args)
 

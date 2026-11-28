@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
@@ -36,7 +37,7 @@ object ToolCli:
     // actually reports, and instead of one JVM spin-up per tool (multiplies badly across a doc
     // build with dozens of tool sections).
     if m.contains("describe") then
-      val tools = McpTools.all(Analyzer(index), root)
+      val tools = McpTools.all(Analyzer(AnalysisContext(index)), root)
       val descriptions = tools.map(t => J.obj("name" -> t.name, "description" -> t.description))
       println(J.write(J.arr(descriptions*), indent = 2))
     else
@@ -47,10 +48,10 @@ object ToolCli:
           val withSource =
             argsJson.withFields(List("source" -> J.str(sourceText), "uri" -> J.str(uri)))
           PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-            runTool(Analyzer(index, Some(backend)), withSource)
+            runTool(Analyzer(AnalysisContext(index, Some(backend))), withSource)
           }
         case None =>
-          runTool(Analyzer(index), argsJson)
+          runTool(Analyzer(AnalysisContext(index)), argsJson)
 
       println(output)
 

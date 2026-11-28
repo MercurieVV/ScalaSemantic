@@ -23,7 +23,7 @@ class AnalyzerFullDetailSuite extends munit.FunSuite:
   ): List[SourceAnnotation] =
     val doc = s.TextDocument(uri = "c.scala", text = lines.mkString("\n"), synthetics = synthetics)
     val uri = DocumentUri.from("c.scala").fold(fail(_), identity)
-    Analyzer(SemanticIndex(Vector(doc)))
+    Analyzer(AnalysisContext(SemanticIndex(Vector(doc))))
       .sourceAnnotations(uri, lines, SourceDetail.Full)
       .getOrElse(Nil)
 

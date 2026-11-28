@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.architecture
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.model.InputTypes.PositiveInt
 import com.github.mercurievv.scalasemantic.model.{StructureResult, SymbolStructure}
@@ -64,7 +65,7 @@ object RefactorMetrics:
     val full = SemanticIndex.fromProject(root.toString)
     // main sources only: test code must not feed Ca/Ce/layer/cohesion/distance or the var count
     val index = SemanticIndex(full.documents.filter(isMainDoc))
-    val analyzer = Analyzer(index)
+    val analyzer = Analyzer(AnalysisContext(index))
     val st: StructureResult = analyzer.structure()
     val prod = productModules.toSet
     val syms = st.symbols.filter(s => prod(s.module))

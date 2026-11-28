@@ -1,5 +1,7 @@
 package com.github.mercurievv.scalasemantic.architecture
 
+import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
+
 /** The intended module dependency rules, and the exemptions the metrics honour. */
 object ArchitectureRules:
 
@@ -31,3 +33,14 @@ object ArchitectureRules:
     * gates.
     */
   val fanOutExempt: Set[String] = Set("ModelCodecs.", "AnalysisCodecs.")
+
+  /** The non-local symbols the index records as defined in documents whose uri starts with
+    * `uriPrefix` — which package directory a symbol physically lives in, for the structural tests
+    * that pin each Analyzer service's methods to its own package.
+    */
+  def symbolsDefinedIn(index: SemanticIndex, uriPrefix: String): List[String] =
+    index.documents.iterator
+      .filter(_.uri.startsWith(uriPrefix))
+      .flatMap(_.symbols.iterator.map(_.symbol))
+      .filterNot(index.isLocal)
+      .toList

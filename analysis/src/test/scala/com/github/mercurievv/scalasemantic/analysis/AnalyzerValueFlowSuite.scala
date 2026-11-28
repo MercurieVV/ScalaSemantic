@@ -79,8 +79,10 @@ class AnalyzerValueFlowSuite extends munit.FunSuite:
   )
 
   private val az = Analyzer(
-    SemanticIndex(
-      Vector(s.TextDocument(uri = "run.scala", symbols = symbols, occurrences = occurrences))
+    AnalysisContext(
+      SemanticIndex(
+        Vector(s.TextDocument(uri = "run.scala", symbols = symbols, occurrences = occurrences))
+      )
     )
   )
 
@@ -194,12 +196,14 @@ class AnalyzerValueFlowSuite extends munit.FunSuite:
   )
 
   private val azImplicit = Analyzer(
-    SemanticIndex(
-      Vector(
-        s.TextDocument(
-          uri = "run2.scala",
-          symbols = implicitSymbols,
-          occurrences = implicitOccurrences
+    AnalysisContext(
+      SemanticIndex(
+        Vector(
+          s.TextDocument(
+            uri = "run2.scala",
+            symbols = implicitSymbols,
+            occurrences = implicitOccurrences
+          )
         )
       )
     )

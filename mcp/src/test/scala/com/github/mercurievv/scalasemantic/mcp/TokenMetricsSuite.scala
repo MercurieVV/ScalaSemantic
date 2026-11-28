@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
@@ -15,7 +16,7 @@ import scala.jdk.CollectionConverters.*
 class TokenMetricsSuite extends munit.FunSuite:
 
   private val root = Path.of(".").toAbsolutePath.nn.normalize().nn
-  private val tools = McpTools.all(Analyzer(SemanticIndex.fromProject(".")), root)
+  private val tools = McpTools.all(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
 
   private val Animal = "com/github/mercurievv/scalasemantic/fixtures/Animal#"
   private val Render = "com/github/mercurievv/scalasemantic/fixtures/Sample.render()."

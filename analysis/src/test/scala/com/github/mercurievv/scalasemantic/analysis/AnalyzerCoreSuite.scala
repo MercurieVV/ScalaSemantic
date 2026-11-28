@@ -71,9 +71,11 @@ class AnalyzerCoreSuite extends munit.FunSuite:
 
   private def analyzer(symbols: s.SymbolInformation*)(occs: s.SymbolOccurrence*): Analyzer =
     Analyzer(
-      SemanticIndex(
-        Vector(
-          s.TextDocument(uri = "x.scala", symbols = symbols.toVector, occurrences = occs.toVector)
+      AnalysisContext(
+        SemanticIndex(
+          Vector(
+            s.TextDocument(uri = "x.scala", symbols = symbols.toVector, occurrences = occs.toVector)
+          )
         )
       )
     )

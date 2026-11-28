@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
@@ -18,7 +19,7 @@ class FindSymbolOutputSchemaSuite extends munit.FunSuite:
   private val root: Path = Paths.get(".")
   private val tool: Tool =
     Mcp
-      .toolsFor(Analyzer(SemanticIndex.fromProject(".")), root)
+      .toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
       .find(_.name == "find_symbol")
       .getOrElse(fail("no find_symbol"))
   private def call(args: (String, J.V)*): Json = tool.run(J.obj(args*))

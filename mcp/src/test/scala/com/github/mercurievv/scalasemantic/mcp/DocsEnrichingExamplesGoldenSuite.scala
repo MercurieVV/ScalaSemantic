@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
@@ -22,7 +23,7 @@ class DocsEnrichingExamplesGoldenSuite extends munit.FunSuite:
 
   private val root = Paths.get(".").toAbsolutePath.nn
   private val docExamplesClasses = Paths.get("out/docExamples/compile.dest/classes")
-  private val az = Analyzer(SemanticIndex.fromRoots(Seq(docExamplesClasses)))
+  private val az = Analyzer(AnalysisContext(SemanticIndex.fromRoots(Seq(docExamplesClasses))))
   private val tools = McpTools.all(az, root)
 
   private def toolByName(name: String): Tool =

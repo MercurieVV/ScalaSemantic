@@ -1,5 +1,6 @@
 package scalasemantic.docs
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.J
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
@@ -34,9 +35,10 @@ object ToolRunner:
   private def root: Path = Paths.get(sys.props.getOrElse("scalasemantic.docs.root", "."))
 
   private lazy val index = SemanticIndex.fromRoots(Seq(Paths.get(indexDir)))
-  private lazy val baseTools: List[Tool] = McpTools.all(Analyzer(index), root)
+  private lazy val baseTools: List[Tool] = McpTools.all(Analyzer(AnalysisContext(index)), root)
   private lazy val structureIndex = SemanticIndex.fromRoots(structureIndexDirs)
-  private lazy val structureTools: List[Tool] = McpTools.all(Analyzer(structureIndex), root)
+  private lazy val structureTools: List[Tool] =
+    McpTools.all(Analyzer(AnalysisContext(structureIndex)), root)
 
   private def toolByName(tools: List[Tool], name: String): Tool =
     tools
@@ -62,7 +64,7 @@ object ToolRunner:
     val sourceText = new String(Files.readAllBytes(Paths.get(sourcePath)))
     val argsJson = J.read(args).withFields(List("source" -> J.str(sourceText), "uri" -> J.str(uri)))
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(index, Some(backend)), root)
+      val tools = McpTools.all(Analyzer(AnalysisContext(index, Some(backend))), root)
       J.write(toolByName(tools, tool).run(argsJson), indent = 2)
     }
 
