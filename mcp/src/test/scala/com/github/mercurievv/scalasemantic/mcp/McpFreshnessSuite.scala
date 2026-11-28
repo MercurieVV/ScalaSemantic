@@ -1,6 +1,9 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
+import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import io.circe.Json
 
 import java.nio.file.Files
@@ -20,6 +23,10 @@ import scala.meta.internal.semanticdb as s
 // Throw: two tests deliberately raise a fatal error from a tool — that is the condition under test.
 @SuppressWarnings(Array("org.wartremover.warts.Throw"))
 class McpFreshnessSuite extends munit.FunSuite:
+
+  // The structure graph over the whole repo takes 30-40s on a CI runner (munit default: 30s).
+  override val munitTimeout: scala.concurrent.duration.Duration =
+    scala.concurrent.duration.Duration(180, "s")
 
   private def doc(uri: String, name: String, symbol: String): s.TextDocument =
     s.TextDocument(
@@ -304,3 +311,13 @@ class McpFreshnessSuite extends munit.FunSuite:
     assertEquals(Mcp.requestId(J.obj("id" -> Json.Null)), None, "null is not an id")
     assertEquals(Mcp.requestId(J.str("not an object")), None, "never throws on a non-object")
   }
+
+  test(
+    "Mcp loads, fingerprints and measures the index through analysis, never core's SemanticIndex"
+  ):
+    val st = Analyzer(AnalysisContext(SemanticIndex.fromProject("."))).structure.structure()
+    val viaCore = st.dependencies.filter(d =>
+      d.from == "com/github/mercurievv/scalasemantic/mcp/Mcp." &&
+        d.to == "com/github/mercurievv/scalasemantic/semanticdb/SemanticIndex."
+    )
+    assertEquals(viaCore.map(_.weight), Nil)

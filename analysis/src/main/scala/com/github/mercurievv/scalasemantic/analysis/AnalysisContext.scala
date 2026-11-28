@@ -5,6 +5,7 @@ import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
 import java.net.URI
+import java.nio.file.Path
 
 /** Everything an analysis service reads: the SemanticDB index it answers from, and the optional
   * presentation-compiler backends that regenerate SemanticDB for a live buffer. One immutable value
@@ -47,3 +48,23 @@ final class AnalysisContext(
     */
   def holesAt(fileUri: URI, code: String, docUri: String, offset: Int): Option[HoleContext.Result] =
     backendFor(docUri).map(_.holes.at(fileUri, code, offset))
+
+/** The project's on-disk SemanticDB index as the server loads and watches it: the
+  * [[AnalysisContext]] over it, the fingerprint that tells a recompile, and how much of the source
+  * it covers. The server reaches core's index only through here.
+  */
+object ProjectIndex:
+
+  /** A context over the index under `root`, routing documents to `pcSelector`'s PC backends. */
+  def load(
+      root: String,
+      pcSelector: Option[String => Option[PresentationCompilerBackend]] = None
+  ): AnalysisContext =
+    AnalysisContext(SemanticIndex.fromProject(root), pcSelector = pcSelector)
+
+  /** What changes when the `*.semanticdb` files under `root` do. */
+  def fingerprint(root: Path): SemanticIndex.Fingerprint = SemanticIndex.fingerprint(Seq(root))
+
+  /** How many of the Scala sources under `root` `ctx`'s index holds. */
+  def coverage(root: Path, ctx: AnalysisContext): SemanticIndex.Coverage =
+    SemanticIndex.coverage(Seq(root), ctx.index)

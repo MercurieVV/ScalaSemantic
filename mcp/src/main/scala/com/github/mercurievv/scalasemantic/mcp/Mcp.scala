@@ -1,7 +1,7 @@
 package com.github.mercurievv.scalasemantic.mcp
 
-import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
+import com.github.mercurievv.scalasemantic.analysis.ProjectIndex
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
@@ -57,14 +57,14 @@ object Mcp:
     new AtomicReference[Option[String => Option[PresentationCompilerBackend]]](None)
   private[mcp] val log = new AtomicReference[String => Unit](_ => ())
   private[mcp] val stateFactory = new AtomicReference[Path => McpState](root =>
-    val index = SemanticIndex.fromProject(root.toString)
-    val az = Analyzer(AnalysisContext(index, pcSelector = None))
-    val cov = SemanticIndex.coverage(Seq(root), index)
+    val ctx = ProjectIndex.load(root.toString)
+    val az = Analyzer(ctx)
+    val cov = ProjectIndex.coverage(root, ctx)
     new McpState(
       root,
       az,
       toolsFor(az, root, cov),
-      fingerprint = SemanticIndex.fingerprint(Seq(root)),
+      fingerprint = ProjectIndex.fingerprint(root),
       coverage = cov
     )
   )
@@ -110,7 +110,7 @@ object Mcp:
   private[mcp] def ensureFresh(): Unit =
     val _ = scala.util.Try {
       currentState.foreach { st =>
-        val diskFingerprint = SemanticIndex.fingerprint(Seq(st.root))
+        val diskFingerprint = ProjectIndex.fingerprint(st.root)
         if diskFingerprint != st.fingerprint then
           val _ = rebuildState(st.root, "semanticdb files changed on disk", log.get())
       }
@@ -617,10 +617,10 @@ object Mcp:
           s"PC backend enabled from ${resolved.source} (${cp.modules.size} modules, ${cp.merged.size} merged classpath entries)"
         )
         val selector = Some(backends.backendFor)
-        val index = SemanticIndex.fromProject(rootPath.toString)
-        val az = Analyzer(AnalysisContext(index, pcSelector = selector))
-        val fp = SemanticIndex.fingerprint(Seq(rootPath))
-        val cov = SemanticIndex.coverage(Seq(rootPath), index)
+        val ctx = ProjectIndex.load(rootPath.toString, selector)
+        val az = Analyzer(ctx)
+        val fp = ProjectIndex.fingerprint(rootPath)
+        val cov = ProjectIndex.coverage(rootPath, ctx)
         new McpState(
           rootPath,
           az,
@@ -632,10 +632,10 @@ object Mcp:
         )
       case None =>
         log(s"PC backend disabled for $rootPath; no classpath metadata found")
-        val index = SemanticIndex.fromProject(rootPath.toString)
-        val az = Analyzer(AnalysisContext(index, pcSelector = None))
-        val fp = SemanticIndex.fingerprint(Seq(rootPath))
-        val cov = SemanticIndex.coverage(Seq(rootPath), index)
+        val ctx = ProjectIndex.load(rootPath.toString)
+        val az = Analyzer(ctx)
+        val fp = ProjectIndex.fingerprint(rootPath)
+        val cov = ProjectIndex.coverage(rootPath, ctx)
         new McpState(
           rootPath,
           az,
@@ -659,7 +659,7 @@ object Mcp:
       .map(_.tools)
       .getOrElse(
         toolsFor(
-          Analyzer(AnalysisContext(SemanticIndex.fromProject(root), pcSelector = backendFor)),
+          Analyzer(ProjectIndex.load(root, backendFor)),
           rootPath
         )
       )
@@ -1007,7 +1007,7 @@ object Mcp:
         sys.error(s"Path is not a directory: $resolvedPath")
       }
 
-      val diskFingerprint = SemanticIndex.fingerprint(Seq(resolvedPath))
+      val diskFingerprint = ProjectIndex.fingerprint(resolvedPath)
       val stale = Option(stateCache.get(resolvedPath)).exists(_.fingerprint != diskFingerprint)
       if (stale) {
         log(
