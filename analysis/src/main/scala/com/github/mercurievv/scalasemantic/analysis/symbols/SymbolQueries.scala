@@ -301,6 +301,19 @@ private[analysis] final class SymbolQueries(
     index.isGlobal(symbol) && !symbol.startsWith("build_/") &&
       !symbol.endsWith("/") && !symbol.endsWith(")") && !symbol.endsWith("]")
 
+  /** The smallest occurrence among `occurrences` whose range covers the 0-based `line`/`character`:
+    * an enclosing occurrence (a select's qualifier, a synthetic apply) never stands in for the
+    * name.
+    */
+  def coveringOccurrence(
+      occurrences: Seq[s.SymbolOccurrence],
+      line: Int,
+      character: Int
+  ): Option[s.SymbolOccurrence] =
+    occurrences
+      .filter(_.range.exists(rangeContains(_, line, character)))
+      .minByOption(_.range.map(rangeSpan).getOrElse(Long.MaxValue))
+
 object SymbolQueries:
 
   /** The edit bound a near-miss must fit in, the most suggestions ever returned, and the shortest

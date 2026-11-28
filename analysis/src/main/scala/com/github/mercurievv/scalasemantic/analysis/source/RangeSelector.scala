@@ -1,4 +1,4 @@
-package com.github.mercurievv.scalasemantic.analysis
+package com.github.mercurievv.scalasemantic.analysis.source
 
 /** Parses a compact multi-target, multi-range selector string used by tools that want the
   * compiler's full elaborated detail for a few chosen line spans instead of a whole file — e.g.

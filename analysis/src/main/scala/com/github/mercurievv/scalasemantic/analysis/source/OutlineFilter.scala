@@ -1,10 +1,10 @@
-package com.github.mercurievv.scalasemantic.analysis
+package com.github.mercurievv.scalasemantic.analysis.source
 
 import com.github.mercurievv.scalasemantic.model.OutlineEntry
 
 /** Pruning of an already-built outline tree: pure, index-free, and therefore testable without a
-  * compiler or a SemanticDB. [[Analyzer.outlineFiltered]] supplies the predicate; everything about
-  * *how* the tree is narrowed lives here.
+  * compiler or a SemanticDB. [[SourceService.outlineFiltered]] supplies the predicate; everything
+  * about *how* the tree is narrowed lives here.
   */
 private[analysis] object OutlineFilter:
 

@@ -70,7 +70,7 @@ object PureKernels:
   /** Whether a 0-based `(line, character)` position falls inside the half-open range
     * `[(startLine, startChar), (endLine, endChar))` — inclusive of the start, exclusive of the end.
     * The range fields are passed as primitives so the function is collection-free;
-    * [[AnalyzerHelpers.rangeContains]] is the thin `s.Range` adapter that calls this.
+    * [[symbols.SymbolQueries.rangeContains]] is the thin `s.Range` adapter that calls this.
     *
     * Verified contract:
     *   - *Precondition*: the range is well-formed (`start <= end`, both non-negative) and the
@@ -103,7 +103,7 @@ object PureKernels:
   /** A range's span as a single sortable key: lines dominate (×10000), columns break ties. Used by
     * `typeAtPosition` to pick the most specific (smallest-span) occurrence covering a position, so
     * the key MUST stay non-negative — a negative span from overflow would make `minByOption` prefer
-    * a bogus occurrence. [[AnalyzerHelpers.rangeSpan]] is the thin `s.Range` adapter.
+    * a bogus occurrence. [[symbols.SymbolQueries.rangeSpan]] is the thin `s.Range` adapter.
     *
     * Computed in `Long`: the original `Int` form `(endLine - startLine) * 10000 + (endChar -
     * startChar)` is UNSOUND — Stainless finds a concrete `Addition overflow` counter-example that

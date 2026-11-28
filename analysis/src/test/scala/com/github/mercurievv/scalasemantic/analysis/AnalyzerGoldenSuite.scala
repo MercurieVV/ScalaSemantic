@@ -9,7 +9,7 @@ import io.circe.syntax.*
 import java.nio.file.Files
 import java.nio.file.Paths
 
-/** Golden-value test for [[Analyzer.findUsages]] on the `Animal` fixture trait.
+/** Golden-value test for [[symbols.SymbolService.findUsages]] on the `Animal` fixture trait.
   *
   * The test serialises the live result to indented JSON and compares it against a committed
   * reference file. This catches regressions where analyzer output changes silently.

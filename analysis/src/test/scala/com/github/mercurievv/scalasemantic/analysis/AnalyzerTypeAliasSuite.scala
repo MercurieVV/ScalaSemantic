@@ -34,7 +34,7 @@ class AnalyzerTypeAliasSuite extends munit.FunSuite:
       .find(_.endsWith(suffix))
       .getOrElse(fail(s"no indexed document ending in $suffix"))
     val uri = DocumentUri.from(uriStr).fold(fail(_), identity)
-    val top = az.outline(uri).getOrElse(fail(s"$uriStr not outlined"))
+    val top = az.source.outline(uri).getOrElse(fail(s"$uriStr not outlined"))
     def flatten(es: List[OutlineEntry]): List[OutlineEntry] =
       es.flatMap(e => e :: flatten(e.children))
     flatten(top).filter(_.kind == SymbolKind.Type).map(e => e.name -> e.signature).sorted

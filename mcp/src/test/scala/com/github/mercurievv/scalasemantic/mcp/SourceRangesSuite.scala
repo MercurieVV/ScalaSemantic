@@ -12,8 +12,8 @@ import java.nio.file.Path
 /** `source_ranges` resolution/validation behavior that doesn't need a real SemanticDB index: a
   * literal file path resolves (or fails to resolve) purely by looking at disk, and a malformed
   * `query` is rejected before any file/symbol resolution happens. Actual rendering (which needs
-  * `Analyzer.sourceAnnotations` against a real index) is covered by `SourceRangesFqnSuite`, which
-  * dogfoods against this repo's own SemanticDB.
+  * `SourceService.sourceAnnotations` against a real index) is covered by `SourceRangesFqnSuite`,
+  * which dogfoods against this repo's own SemanticDB.
   */
 class SourceRangesSuite extends munit.FunSuite:
 

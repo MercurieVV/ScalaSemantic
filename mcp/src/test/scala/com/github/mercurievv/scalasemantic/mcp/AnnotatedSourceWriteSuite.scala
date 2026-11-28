@@ -11,7 +11,7 @@ import java.nio.file.Path
 
 /** `annotated_source`'s WRITE mode: pass `write` (edited, possibly `SEM:...:SEM`-annotated text) to
   * strip the sentinel blocks and persist the result to `uri`, instead of reading. No real
-  * SemanticDB index is needed here — write mode never calls into `Analyzer.sourceAnnotations`.
+  * SemanticDB index is needed here — write mode never calls into `SourceService.sourceAnnotations`.
   */
 class AnnotatedSourceWriteSuite extends munit.FunSuite:
 

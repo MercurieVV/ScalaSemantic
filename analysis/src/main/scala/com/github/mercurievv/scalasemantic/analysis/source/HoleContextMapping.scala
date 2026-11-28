@@ -1,4 +1,4 @@
-package com.github.mercurievv.scalasemantic.analysis
+package com.github.mercurievv.scalasemantic.analysis.source
 
 import com.github.mercurievv.scalasemantic.model.HoleBinding
 import com.github.mercurievv.scalasemantic.model.HoleContextResult

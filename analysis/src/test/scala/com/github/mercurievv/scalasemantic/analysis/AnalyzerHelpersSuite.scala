@@ -1,22 +1,26 @@
 package com.github.mercurievv.scalasemantic.analysis
 
 import com.github.mercurievv.scalasemantic.analysis.render.TypeRenderer
+import com.github.mercurievv.scalasemantic.analysis.source.SourceText
+import com.github.mercurievv.scalasemantic.analysis.source.SyntheticAnnotations
 import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
 import scala.meta.internal.semanticdb as s
 
-/** Unit tests for the stateless rendering/lookup helpers in [[AnalyzerHelpers]]. Most are pure
-  * functions of hand-built SemanticDB protobufs (no on-disk index needed); `displayName` falls back
-  * to a global symbol's last descriptor name, so fabricated symbols like `scala/Int#` render as
-  * `Int`. A small in-memory index covers the few helpers that read symbol info. Registered in
+/** Unit tests for the stateless rendering/lookup/annotation helpers ([[AnalyzerHelpers]],
+  * [[symbols.SymbolQueries]], [[source.SyntheticAnnotations]], [[source.SourceText]]). Most are
+  * pure functions of hand-built SemanticDB protobufs (no on-disk index needed); `displayName` falls
+  * back to a global symbol's last descriptor name, so fabricated symbols like `scala/Int#` render
+  * as `Int`. A small in-memory index covers the few helpers that read symbol info. Registered in
   * stryker4s.conf so the printer/range/glob mutants are killed.
   */
 class AnalyzerHelpersSuite extends munit.FunSuite:
 
   private val emptyIndex = SemanticIndex.fromRoots(Nil)
   private val h = AnalyzerHelpers(emptyIndex)
+  private val sa = SyntheticAnnotations(emptyIndex)
   private val q = SymbolQueries(emptyIndex)
   private val tr = TypeRenderer(emptyIndex)
 
@@ -47,12 +51,12 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
   // AnalyzerHelpersPropertySuite): these exercise realistic Scala syntax shapes (a param list, a
   // type-param list) that a synthetic bracket/colon/equals generator wouldn't reliably produce.
   test("alreadyAscribed finds a top-level colon before the body's ="):
-    assert(h.alreadyAscribed("val x: Int = 1", 4), "explicit ascription")
-    assert(!h.alreadyAscribed("val x = 1", 4), "no ascription")
-    assert(!h.alreadyAscribed("def f(a: Int) = a", 4), "colon nested in () does not count")
-    assert(h.alreadyAscribed("def f[T]: T = x", 4), "colon after [] group counts")
-    assert(!h.alreadyAscribed("val x = 1", -1), "negative start")
-    assert(!h.alreadyAscribed("val x = 1", 99), "start past end")
+    assert(SourceText.alreadyAscribed("val x: Int = 1", 4), "explicit ascription")
+    assert(!SourceText.alreadyAscribed("val x = 1", 4), "no ascription")
+    assert(!SourceText.alreadyAscribed("def f(a: Int) = a", 4), "colon nested in () does not count")
+    assert(SourceText.alreadyAscribed("def f[T]: T = x", 4), "colon after [] group counts")
+    assert(!SourceText.alreadyAscribed("val x = 1", -1), "negative start")
+    assert(!SourceText.alreadyAscribed("val x = 1", 99), "start past end")
 
     test("packageDotted and joinFqn"):
       assertEquals(q.packageDotted("com/foo/bar/"), "com.foo.bar")
@@ -65,7 +69,7 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
       assertEquals(q.joinFqn("com.foo", "X"), "com.foo.X")
 
     test("stripComments blanks line and block comments but preserves strings"):
-      val stripped = h.stripComments(
+      val stripped = SourceText.stripComments(
         IndexedSeq(
           "/** docs */",
           "val x = 1 // trailing",
@@ -154,7 +158,7 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
         )
       )
     )
-  private val hi = AnalyzerHelpers(idx)
+  private val hi = SyntheticAnnotations(idx)
   private val qi = SymbolQueries(idx)
 
   test("includeInOutline keeps named class/field, drops <init> and non-outline kinds"):
@@ -176,9 +180,18 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
   // --- more alreadyAscribed / rangeContains boundaries ----------------------
 
   test("alreadyAscribed: no-colon line, '=' before ':', and a zero start"):
-    assert(!h.alreadyAscribed("val x", 0), "scanned to end with no colon/equals -> not ascribed")
-    assert(!h.alreadyAscribed("a = b: c", 0), "a top-level '=' stops the scan before the later ':'")
-    assert(h.alreadyAscribed("x: Int", 0), "a colon at start position counts (nameStart == 0)")
+    assert(
+      !SourceText.alreadyAscribed("val x", 0),
+      "scanned to end with no colon/equals -> not ascribed"
+    )
+    assert(
+      !SourceText.alreadyAscribed("a = b: c", 0),
+      "a top-level '=' stops the scan before the later ':'"
+    )
+    assert(
+      SourceText.alreadyAscribed("x: Int", 0),
+      "a colon at start position counts (nameStart == 0)"
+    )
 
   test("rangeContains: a char past the start on the start line, before the end, is inside"):
     val r = s.Range(1, 2, 3, 4)
@@ -231,11 +244,11 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
     // Scala 3 records `xs.lift(2)` as `apply(<xs.lift(2)>)`; rendering only the argument list
     // gave `apply(2)` and dropped `xs.lift`.
     val src = "xs.lift(2)"
-    assertEquals(h.renderTree(insertedApply(src.length), Vector(src)), "xs.lift.apply(2)")
+    assertEquals(sa.renderTree(insertedApply(src.length), Vector(src)), "xs.lift.apply(2)")
 
   test("renderTree renders nothing for an inserted .apply whose original is not a plain call"):
     val src = """s"entry (it may not compile)""""
-    assertEquals(h.renderTree(insertedApply(src.length), Vector(src)), "")
+    assertEquals(sa.renderTree(insertedApply(src.length), Vector(src)), "")
 
   // --- linearize de-duplicates a diamond ------------------------------------
 
@@ -371,7 +384,7 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
   test("originalText splices one type application at the end of its range"):
     val typeApps = Map((0, 20, 24) -> ".apply[String]") // the `List` qualifier
     assertEquals(
-      h.originalText(TotalRange, TotalLines, typeApps),
+      sa.originalText(TotalRange, TotalLines, typeApps),
       """sizes(List.apply[String]("a", "bb", "ccc")).sum"""
     )
 
@@ -387,17 +400,17 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
       (0, 20, 24) -> ".apply[String]" // the nested `List`
     )
     assertEquals(
-      h.originalText(TotalRange, TotalLines, typeApps),
+      sa.originalText(TotalRange, TotalLines, typeApps),
       """sizes(List.apply[String]("a", "bb", "ccc")).sum[Int]"""
     )
 
   test("originalText ignores a type application whose range escapes the slice"):
     val typeApps = Map((0, 20, 99) -> ".apply[String]")
-    assertEquals(h.originalText(TotalRange, TotalLines, typeApps), TotalLine.slice(14, 47))
+    assertEquals(sa.originalText(TotalRange, TotalLines, typeApps), TotalLine.slice(14, 47))
 
   test("originalText is empty for a multi-line or absent range"):
-    assertEquals(h.originalText(Some(s.Range(0, 1, 1, 2)), TotalLines, Map.empty), "")
-    assertEquals(h.originalText(None, TotalLines, Map.empty), "")
+    assertEquals(sa.originalText(Some(s.Range(0, 1, 1, 2)), TotalLines, Map.empty), "")
+    assertEquals(sa.originalText(None, TotalLines, Map.empty), "")
 
   test("editDistanceWithin reports the distance, not just the verdict"):
     assertEquals(SymbolQueries.editDistanceWithin("trim", "trimm", 2), Some(1))
@@ -461,22 +474,26 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
       "  ): Unit =",
       "    run()"
     )
-    assert(h.ascribedInSignature(lines, 0, 6))
+    assert(SourceText.ascribedInSignature(lines, 0, 6))
 
   test("ascribedInSignature: a multi-line signature without an ascription is not ascribed"):
     val lines = IndexedSeq("  def serve(", "      root: Path", "  ) =", "    run(root)")
-    assert(!h.ascribedInSignature(lines, 0, 6))
+    assert(!SourceText.ascribedInSignature(lines, 0, 6))
 
   test("ascribedInSignature: type parameters spanning lines, then the result type"):
     val lines = IndexedSeq("def f[", "    A: Show", "](a: A): String = a.show")
-    assert(h.ascribedInSignature(lines, 0, 4))
+    assert(SourceText.ascribedInSignature(lines, 0, 4))
 
   test("ascribedInSignature ends the signature at a line that closes every group"):
     // The body's `:` on the next line is not the definition's ascription.
     val lines = IndexedSeq("val x =", "  y: Int")
-    assert(!h.ascribedInSignature(lines, 0, 4))
-    assert(!h.ascribedInSignature(IndexedSeq("def f(a: Int) // a: note"), 0, 4))
+    assert(!SourceText.ascribedInSignature(lines, 0, 4))
+    assert(!SourceText.ascribedInSignature(IndexedSeq("def f(a: Int) // a: note"), 0, 4))
 
   test("ascribedInSignature agrees with alreadyAscribed on a one-line signature"):
     for line <- List("val x: Int = 1", "val x = 1", "def f(a: Int) = a", "def f[T]: T = x") do
-      assertEquals(h.ascribedInSignature(IndexedSeq(line), 0, 4), h.alreadyAscribed(line, 4), line)
+      assertEquals(
+        SourceText.ascribedInSignature(IndexedSeq(line), 0, 4),
+        SourceText.alreadyAscribed(line, 4),
+        line
+      )

@@ -59,7 +59,7 @@
     "id": "sem-strip",
     "question": "Where does annotated_source write mode strip the /*SEM:...:SEM*/ blocks?",
     "expectedFiles": [
-      "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/SourceSentinel.scala:81"
+      "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/source/SourceSentinel.scala:81"
     ],
     "expectedAnswer": "SourceSentinel.strip",
     "expectedSymbols": [

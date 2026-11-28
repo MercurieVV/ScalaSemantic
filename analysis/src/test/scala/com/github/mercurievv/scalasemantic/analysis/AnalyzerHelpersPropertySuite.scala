@@ -1,6 +1,7 @@
 package com.github.mercurievv.scalasemantic.analysis
 
 import com.github.mercurievv.scalasemantic.analysis.render.TypeRenderer
+import com.github.mercurievv.scalasemantic.analysis.source.SourceText
 import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
@@ -291,7 +292,7 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
   private val genAscribedStart: Gen[Int] = Gen.chooseNum(-3, 15)
 
   /** An alternative (imperative, index-mutating) implementation of the same "top-level colon before
-    * top-level equals" scan that [[AnalyzerHelpers.alreadyAscribed]] performs, used as an
+    * top-level equals" scan that [[source.SourceText.alreadyAscribed]] performs, used as an
     * independent oracle rather than a copy of the production algorithm.
     */
   private def oracleAlreadyAscribed(line: String, nameStart: Int): Boolean =
@@ -315,14 +316,17 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
     "alreadyAscribed agrees with an independent depth-tracking scan for any bracket/colon/equals string"
   ):
     forAll(genAscribedLine, genAscribedStart) { (line, start) =>
-      h.alreadyAscribed(line, start) == oracleAlreadyAscribed(line, start)
+      SourceText.alreadyAscribed(line, start) == oracleAlreadyAscribed(line, start)
     }
 
   property("alreadyAscribed is always false when nameStart is out of the line's bounds"):
     forAll(genAscribedLine, Gen.chooseNum(-5, -1)) { (line, start) =>
-      !h.alreadyAscribed(line, start)
+      !SourceText.alreadyAscribed(line, start)
     } && forAll(genAscribedLine) { line =>
-      !h.alreadyAscribed(line, line.length) && !h.alreadyAscribed(line, line.length + 5)
+      !SourceText.alreadyAscribed(line, line.length) && !SourceText.alreadyAscribed(
+        line,
+        line.length + 5
+      )
     }
 
   // ---------------------------------------------------------------------------

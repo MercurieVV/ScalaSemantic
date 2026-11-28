@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.analysis
 
+import com.github.mercurievv.scalasemantic.analysis.source.InlineEnrich
 import com.github.mercurievv.scalasemantic.model.SourceAnnotation
 
 class InlineEnrichSuite extends munit.FunSuite:

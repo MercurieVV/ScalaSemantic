@@ -1,5 +1,7 @@
 package com.github.mercurievv.scalasemantic.analysis
 
+import com.github.mercurievv.scalasemantic.analysis.source.RangeSelector
+
 class RangeSelectorSuite extends munit.FunSuite:
 
   test("parses a single target with a single range"):

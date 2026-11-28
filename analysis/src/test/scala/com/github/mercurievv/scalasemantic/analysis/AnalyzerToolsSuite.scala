@@ -65,7 +65,7 @@ class AnalyzerToolsSuite extends munit.FunSuite:
       occ("o/C#`<init>`().", DEF, 0, 0, 0, 1) // excluded by name
     )
     val az = Analyzer(AnalysisContext(index(doc("o.scala", symbols, occs))))
-    val top = az.outline(docUri("o.scala")).getOrElse(fail("not indexed"))
+    val top = az.source.outline(docUri("o.scala")).getOrElse(fail("not indexed"))
     assertEquals(top.map(_.symbol), List("o/C#"), "one top-level type, <init> excluded")
     val kids = top.head.children
     assertEquals(kids.map(_.name), List("m", "v"), "members nested and ordered by line")
@@ -96,10 +96,10 @@ class AnalyzerToolsSuite extends munit.FunSuite:
   private val nestedUri = docUri("n.scala")
 
   test("outlineFiltered with no filters is the full outline"):
-    assertEquals(nestedAz.outlineFiltered(nestedUri), nestedAz.outline(nestedUri))
+    assertEquals(nestedAz.source.outlineFiltered(nestedUri), nestedAz.source.outline(nestedUri))
 
   test("outlineFiltered query keeps the match and its enclosing scopes as context"):
-    val top = nestedAz
+    val top = nestedAz.source
       .outlineFiltered(nestedUri, query = Some("inner"))
       .getOrElse(fail("not indexed"))
     assertEquals(top.map(_.name), List("Outer"), "the enclosing type is kept as context")
@@ -107,41 +107,41 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     assertEquals(top.head.children.head.children.map(_.name), List("deep"), "match keeps subtree")
 
   test("outlineFiltered includeParents=false returns matches as roots"):
-    val top = nestedAz
+    val top = nestedAz.source
       .outlineFiltered(nestedUri, query = Some("inner"), includeParents = false)
       .getOrElse(fail("not indexed"))
     assertEquals(top.map(_.name), List("Inner"))
 
   test("outlineFiltered symbol matches one exact declaration"):
-    val top = nestedAz
+    val top = nestedAz.source
       .outlineFiltered(nestedUri, symbol = Some("n/Outer#other()."), includeParents = false)
       .getOrElse(fail("not indexed"))
     assertEquals(top.map(_.symbol), List("n/Outer#other()."))
 
   test("outlineFiltered maxDepth bounds the subtree kept below a match, not the file"):
-    val depth1 = nestedAz
+    val depth1 = nestedAz.source
       .outlineFiltered(nestedUri, query = Some("inner"), includeParents = false, maxDepth = Some(1))
       .getOrElse(fail("not indexed"))
     assertEquals(depth1.map(_.name), List("Inner"))
     assertEquals(depth1.head.children, Nil, "maxDepth=1 keeps the match alone")
     // …and on its own it is a plain depth limit over the whole file.
-    val roots = nestedAz
+    val roots = nestedAz.source
       .outlineFiltered(nestedUri, maxDepth = Some(1))
       .getOrElse(fail("not indexed"))
     assertEquals(roots.map(_.name), List("Outer"))
     assertEquals(roots.head.children, Nil)
 
   test("outlineFiltered kind keeps only declarations of that kind"):
-    val methods = nestedAz
+    val methods = nestedAz.source
       .outlineFiltered(nestedUri, kind = Some("method"), includeParents = false)
       .getOrElse(fail("not indexed"))
     assertEquals(methods.map(_.name).sorted, List("deep", "other"), "case-insensitive kind match")
 
   test("outlineFiltered returns an empty outline when nothing matches, not the whole file"):
-    assertEquals(nestedAz.outlineFiltered(nestedUri, query = Some("nosuchname")), Some(Nil))
+    assertEquals(nestedAz.source.outlineFiltered(nestedUri, query = Some("nosuchname")), Some(Nil))
 
   test("outlineFiltered of an unindexed uri stays None"):
-    assertEquals(nestedAz.outlineFiltered(docUri("missing.scala"), query = Some("x")), None)
+    assertEquals(nestedAz.source.outlineFiltered(docUri("missing.scala"), query = Some("x")), None)
 
   // ====================== product records (#286) ==============================
 
@@ -462,7 +462,7 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     // position sits on the `m2` REFERENCE inside m1's body, not on m2's own definition
     val pos = SourcePosition.from(2, 5).fold(fail(_), identity)
     val (sym, range) =
-      az.enclosingDefinitionRange(docUri("o.scala"), pos).getOrElse(fail("no enclosing def"))
+      az.source.enclosingDefinitionRange(docUri("o.scala"), pos).getOrElse(fail("no enclosing def"))
     assertEquals(sym, "o/O#m1().", "anchors to the enclosing m1, not the referenced m2")
     assertEquals(range.startLine, 1)
     assertEquals(range.endLine, 3, "span runs up to the next sibling (m2)")
@@ -471,7 +471,7 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     val az = Analyzer(AnalysisContext(enclosingIdx))
     val pos = SourcePosition.from(3, 2).fold(fail(_), identity)
     val (sym, _) =
-      az.enclosingDefinitionRange(docUri("o.scala"), pos).getOrElse(fail("no enclosing def"))
+      az.source.enclosingDefinitionRange(docUri("o.scala"), pos).getOrElse(fail("no enclosing def"))
     assertEquals(sym, "o/O#m2().")
 
   test("enclosingDefinitionRange returns None before any declaration (no enclosing def)"):
@@ -480,8 +480,11 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     // line 0 is O's own opening line, which DOES enclose position 0 — use a document with no
     // occurrences at all to hit the genuine "nothing encloses this" case.
     val empty = Analyzer(AnalysisContext(index(doc("empty.scala", Nil, Nil))))
-    assertEquals(empty.enclosingDefinitionRange(docUri("empty.scala"), pos), None)
-    assert(az.enclosingDefinitionRange(docUri("o.scala"), pos).isDefined, "line 0 is inside O")
+    assertEquals(empty.source.enclosingDefinitionRange(docUri("empty.scala"), pos), None)
+    assert(
+      az.source.enclosingDefinitionRange(docUri("o.scala"), pos).isDefined,
+      "line 0 is inside O"
+    )
 
   // ===================== find-symbol: ranking & exclusions ====================
 

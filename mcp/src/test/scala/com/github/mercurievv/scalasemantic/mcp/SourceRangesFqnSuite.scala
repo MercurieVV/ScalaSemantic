@@ -22,13 +22,13 @@ class SourceRangesFqnSuite extends munit.FunSuite:
     tools.find(_.name == "source_ranges").getOrElse(fail("no source_ranges")).run(args)
 
   private val RangeSelectorUri =
-    "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/RangeSelector.scala"
+    "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/source/RangeSelector.scala"
   private val RangeSelectorPropertySuiteUri =
     "analysis/src/test/scala/com/github/mercurievv/scalasemantic/analysis/RangeSelectorPropertySuite.scala"
 
   test("resolves a dotted FQN target to its defining file and renders the requested range"):
     val res = call(
-      J.obj("query" -> "com.github.mercurievv.scalasemantic.analysis.RangeSelector[1-1]")
+      J.obj("query" -> "com.github.mercurievv.scalasemantic.analysis.source.RangeSelector[1-1]")
     )
     val entry = res("results").arr.head
     assertEquals(entry("found").bool, true)

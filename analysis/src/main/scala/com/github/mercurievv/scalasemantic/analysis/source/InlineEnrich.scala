@@ -1,4 +1,4 @@
-package com.github.mercurievv.scalasemantic.analysis
+package com.github.mercurievv.scalasemantic.analysis.source
 
 import com.github.mercurievv.scalasemantic.model.SourceAnnotation
 
@@ -122,8 +122,9 @@ object InlineEnrich:
       }
       .exists(_.isEmpty)
 
-  /** `elaborated` carries a `"elaborated: "` display prefix (added by `Analyzer.sourceAnnotations`
-    * for `detail=terse`'s merged notes) that must not be pasted into code; `full` is already clean.
+  /** `elaborated` carries a `"elaborated: "` display prefix (added by
+    * `SourceService.sourceAnnotations` for `detail=terse`'s merged notes) that must not be pasted
+    * into code; `full` is already clean.
     */
   private def stripReplaceLabel(a: SourceAnnotation): String =
     if a.kind == "elaborated" then a.text.stripPrefix("elaborated: ") else a.text
@@ -131,7 +132,7 @@ object InlineEnrich:
   private def insertionFor(line: String, a: SourceAnnotation): Option[(Int, String)] =
     a.kind match
       case "inferred-type" =>
-        // Analyzer.sourceAnnotations rewrites this kind's text from ": T" to the human-readable
+        // SourceService.sourceAnnotations rewrites this kind's text from ": T" to the human-readable
         // "type: T" for the append-style renderers — undo that back to a splice-ready ": T".
         val ascription =
           if a.text.startsWith("type: ") then s": ${a.text.stripPrefix("type: ")}" else a.text

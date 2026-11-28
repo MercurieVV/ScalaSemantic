@@ -131,7 +131,7 @@ final class SymbolService(val ctx: AnalysisContext):
 
   /** Full method signature including type parameters and (implicit) parameter lists. */
   def methodSignature(symbol: MethodSymbol): Option[MethodSignature] =
-    methodSignatureOf(symbol.value)
+    tr.methodSignatureOf(symbol.value)
 
   /** Full signature of a term that is a `def`, `val` or `var` — the union `method_signature`
     * accepts, since a caller pointing at an identifier with a symbol often does not know (or care)
@@ -141,44 +141,7 @@ final class SymbolService(val ctx: AnalysisContext):
     * method's.
     */
   def methodOrTermSignature(symbol: MethodOrTermSymbol): Option[MethodSignature] =
-    methodSignatureOf(symbol.value)
-
-  private[analysis] def methodSignatureOf(sym: String): Option[MethodSignature] =
-    index.info(sym).flatMap { info =>
-      val name = index.displayName(sym)
-      info.signature match
-        case m: s.MethodSignature =>
-          val tparams = tr.scopeInfos(m.typeParameters).map(_.displayName).toList
-          val plists = m.parameterLists.map { scope =>
-            val params = tr
-              .scopeInfos(Some(scope))
-              .map { p =>
-                Parameter(p.displayName, tr.renderType(tr.valueType(p)), tr.isImplicit(p))
-              }
-              .toList
-            ParameterList(params, params.nonEmpty && params.forall(_.isImplicit))
-          }.toList
-          val ret = tr.renderType(m.returnType)
-          Some(
-            MethodSignature(
-              sym,
-              name,
-              tparams,
-              plists,
-              ret,
-              tr.renderMethod(name, tparams, plists, ret)
-            )
-          )
-        case v: s.ValueSignature =>
-          val props = info.properties
-          val keyword =
-            if (props & s.SymbolInformation.Property.VAR.value) != 0 then "var"
-            else if (props & s.SymbolInformation.Property.LAZY.value) != 0 then "lazy val"
-            else "val"
-          val tpe = tr.renderType(v.tpe)
-          Some(MethodSignature(sym, name, Nil, Nil, tpe, s"$keyword $name: $tpe"))
-        case _ => None
-    }
+    tr.methodSignatureOf(symbol.value)
 
   // --- class-hierarchy ------------------------------------------------------
 
@@ -225,14 +188,14 @@ final class SymbolService(val ctx: AnalysisContext):
           si.symbol
       .toList
       .sorted
-      .flatMap(methodSignatureOf)
+      .flatMap(tr.methodSignatureOf)
     val inheritedOverloads = sq
       .linearize(own)
       .flatMap { ancestor =>
         sq.declarationSymbols(ancestor)
           .filter(m => index.isMethod(m) && index.displayName(m) == name)
           .sorted
-          .flatMap(methodSignatureOf)
+          .flatMap(tr.methodSignatureOf)
           .map(ms => ms.copy(rendered = s"${ms.rendered}  (from ${index.displayName(ancestor)})"))
       }
     OverloadsResult(name, overloads, inheritedOverloads)
@@ -266,14 +229,8 @@ final class SymbolService(val ctx: AnalysisContext):
   @pure
   def typeAtPosition(uri: DocumentUri, position: SourcePosition): Option[TypeAtPosition] =
     val docUri = uri.value
-    index
-      .document(docUri)
-      .toSeq
-      .flatMap(_.occurrences)
-      .filter(occ =>
-        occ.range.exists(sq.rangeContains(_, position.lineValue, position.characterValue))
-      )
-      .minByOption(occ => occ.range.map(sq.rangeSpan).getOrElse(Long.MaxValue))
+    val occurrences = index.document(docUri).toSeq.flatMap(_.occurrences)
+    sq.coveringOccurrence(occurrences, position.lineValue, position.characterValue)
       .map { occ =>
         TypeAtPosition(
           sq.location(docUri, occ.range),
@@ -316,12 +273,9 @@ final class SymbolService(val ctx: AnalysisContext):
           // service, and the merge is only worth paying for when some name failed to resolve.
           lazy val candidates = suggestionCandidates(occurrences)
           val rows = tokens.map { t =>
-            // Smallest covering occurrence, exactly as [[typeAtPosition]] picks one: an enclosing
-            // occurrence (a select's qualifier, a synthetic apply) must never stand in for the name.
-            val covering = occurrences
-              .filter(occ => occ.range.exists(r => sq.rangeContains(r, t.line, t.character)))
-              .minByOption(occ => occ.range.map(sq.rangeSpan).getOrElse(Long.MaxValue))
-              .filter(_.symbol.nonEmpty)
+            // Smallest covering occurrence, exactly as [[typeAtPosition]] picks one.
+            val covering =
+              sq.coveringOccurrence(occurrences, t.line, t.character).filter(_.symbol.nonEmpty)
             // A local (a parameter, a local val) resolves but has no global symbol; it is not
             // a hallucination and must not be reported as one.
             val (resolved, symbol, origin) = covering match

@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.analysis
 
+import com.github.mercurievv.scalasemantic.analysis.source.SourceSentinel
 import java.nio.file.Files
 import java.nio.file.Paths
 

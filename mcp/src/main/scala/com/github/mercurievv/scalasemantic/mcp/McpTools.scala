@@ -2,11 +2,8 @@ package com.github.mercurievv.scalasemantic.mcp
 
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.analysis.ContractClauses
-import com.github.mercurievv.scalasemantic.analysis.InlineEnrich
 import com.github.mercurievv.scalasemantic.analysis.LiteralTokens
-import com.github.mercurievv.scalasemantic.analysis.RangeSelector
-import com.github.mercurievv.scalasemantic.analysis.SourceDiff
-import com.github.mercurievv.scalasemantic.analysis.SourceSentinel
+import com.github.mercurievv.scalasemantic.analysis.source.*
 import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.model.*
@@ -442,14 +439,14 @@ private[mcp] object McpToolsSupport:
     else
       val rawText = java.nio.file.Files.readString(file)
       val rawLines0 = rawText.split("\n", -1).toIndexedSeq
-      val lines = if a.docsMode == "strip" then az.stripComments(rawLines0) else rawLines0
+      val lines = if a.docsMode == "strip" then SourceText.stripComments(rawLines0) else rawLines0
       annotationsOf(az, root, uri, rawText, lines, a.detailValue).map {
         (engine, pcFallback, allAnns) =>
           val symbolsOn = a.symbolsOn
-          val legendSymbols = if symbolsOn then engine.symbolLegend(uri) else Nil
+          val legendSymbols = if symbolsOn then engine.source.symbolLegend(uri) else Nil
           val fmt = a.formatValue
           val explode = symbolsOn && (fmt == SourceFormat.Compilable || fmt == SourceFormat.Diff)
-          val displayLines = if explode then engine.explodeImports(uri, lines) else lines
+          val displayLines = if explode then engine.source.explodeImports(uri, lines) else lines
           val start = range.startLine
           val endExclusive = math.min(range.endLine, rawLines0.length)
           val slicedRaw = lines.slice(start, endExclusive)
@@ -493,7 +490,7 @@ private[mcp] object McpToolsSupport:
     else
       val rawText = java.nio.file.Files.readString(file)
       val rawLines0 = rawText.split("\n", -1).toIndexedSeq
-      val lines = if a.docsMode == "strip" then az.stripComments(rawLines0) else rawLines0
+      val lines = if a.docsMode == "strip" then SourceText.stripComments(rawLines0) else rawLines0
       annotationsOf(az, root, uri, rawText, lines, a.detailValue).map { (_, pcFallback, allAnns) =>
         val start = range.startLine
         val endExclusive = math.min(range.endLine, rawLines0.length)
@@ -552,14 +549,14 @@ private[mcp] object McpToolsSupport:
       lines: IndexedSeq[String],
       detail: SourceDetail
   ): Option[(Analyzer, Boolean, List[SourceAnnotation])] =
-    az.sourceAnnotations(uri, lines, detail) match
+    az.source.sourceAnnotations(uri, lines, detail) match
       case Some(anns) => Some((az, false, anns))
       case None       =>
         val file = root.resolve(uri.value)
         if !java.nio.file.Files.isRegularFile(file) then None
         else
           az.bufferOnly(file.toUri, rawText, uri.value)
-            .flatMap(pc => pc.sourceAnnotations(uri, lines, detail).map(anns => (pc, true, anns)))
+            .flatMap(pc => pc.source.sourceAnnotations(uri, lines, detail).map((pc, true, _)))
 
   /** The source lines a [[Location]] spans, gutter-numbered exactly like `annotated_source`'s
     * `plain` format (1-based, absolute file line numbers) — reuses [[SourceView.result]] on the
@@ -729,14 +726,15 @@ private[mcp] object McpToolsSupport:
     * grammar happens to also accept a plain dotted FQN as a (bogus, non-existent) chain of term
     * symbols, so syntactic validity alone is not enough to tell the two forms apart. Otherwise
     * treated as an FQN: its leaf name is fed to `findSymbol(_, exact = true)`, preferring the
-    * candidate whose own dotted FQN (`az.dottedFqn`) matches; on ambiguity (several same-named
-    * candidates, none matching the given owner path) the first candidate is returned together with
-    * a `note` explaining the fallback. `None` if the raw string resolves neither as a symbol nor to
-    * any known name — shared by `symbol_source` and `source_around_position`.
+    * candidate whose own dotted FQN (`az.source.dottedFqn`) matches; on ambiguity (several
+    * same-named candidates, none matching the given owner path) the first candidate is returned
+    * together with a `note` explaining the fallback. `None` if the raw string resolves neither as a
+    * symbol nor to any known name — shared by `symbol_source` and `source_around_position`.
     */
   private[mcp] def resolveSymbolOrFqn(az: Analyzer, raw: String): Option[(String, Option[String])] =
+    val src = az.source
     val direct =
-      SemanticDbSymbol.from(raw).toOption.filter(v => az.symbolDefinitionRange(v.value).isDefined)
+      SemanticDbSymbol.from(raw).toOption.filter(v => src.symbolDefinitionRange(v.value).isDefined)
     direct match
       case Some(v) => Some((v.value, None))
       case None    =>
@@ -744,7 +742,7 @@ private[mcp] object McpToolsSupport:
         segments.lastOption.flatMap { leaf =>
           val candidates = az.symbols.findSymbol(leaf, exact = true)
           val ownerMatch = candidates.find(c =>
-            az.dottedFqn(c.symbol).split("\\.").toList.takeRight(segments.size) == segments
+            src.dottedFqn(c.symbol).split("\\.").toList.takeRight(segments.size) == segments
           )
           (ownerMatch, candidates) match
             case (Some(exact), _)      => Some((exact.symbol, None))
@@ -852,7 +850,7 @@ private[mcp] object McpToolsSupport:
       else None
     else
       resolveSymbolOrFqn(az, target).flatMap { case (sym, _) =>
-        az.symbolDefinitionRange(sym).map { case (uri, _) => uri }
+        az.source.symbolDefinitionRange(sym).map { case (uri, _) => uri }
       }
 
   /** Every [[OutlineEntry]] in `entries`, flattened depth-first (parents before children) — turns
@@ -895,7 +893,7 @@ private[mcp] object McpToolsSupport:
             error(s"not a symbol or an existing file: $raw")
           else
             val (engine, _) = outlineEngine(az, root, uri)
-            engine.outline(uri) match
+            engine.source.outline(uri) match
               case None          => error(s"file not indexed: $raw")
               case Some(entries) =>
                 entries
@@ -930,7 +928,7 @@ private[mcp] object McpToolsSupport:
             error(s"not a symbol or an existing file: $raw")
           else
             val (engine, _) = outlineEngine(az, root, uri)
-            engine.outline(uri) match
+            engine.source.outline(uri) match
               case None          => error(s"file not indexed: $raw")
               case Some(entries) =>
                 flattenOutline(entries)
@@ -966,7 +964,7 @@ private[mcp] object McpToolsSupport:
             error(s"not a symbol or an existing file: $raw")
           else
             val (engine, _) = outlineEngine(az, root, uri)
-            engine.outline(uri) match
+            engine.source.outline(uri) match
               case None          => error(s"file not indexed: $raw")
               case Some(entries) =>
                 flattenOutline(entries)
@@ -1122,7 +1120,7 @@ private[mcp] object McpToolsSupport:
       uri: String,
       currentBytes: Array[Byte]
   ): Option[Boolean] =
-    az.sourceMd5(uri).map(recorded => !recorded.equalsIgnoreCase(md5Hex(currentBytes)))
+    az.source.sourceMd5(uri).map(recorded => !recorded.equalsIgnoreCase(md5Hex(currentBytes)))
 
   private[mcp] def tool(
       name: String,
@@ -1642,7 +1640,7 @@ private[mcp] object McpToolsGroupB:
             case Some(text) =>
               val pos = validatedArg(SourcePosition.from(a.line, a.character))
               val offset = offsetOf(text, pos.lineValue, pos.characterValue)
-              az.holeContext(root, file.toUri, text, uri.value, offset) match
+              az.source.holeContext(root, file.toUri, text, uri.value, offset) match
                 case None =>
                   error(
                     "hole_context needs the presentation compiler: start the server with a " +
@@ -1882,7 +1880,7 @@ private[mcp] object McpToolsGroupC:
           val kind = a.kind
           val maxDepth = a.maxDepth.map(d => validatedArg(PositiveInt.from(d, "maxDepth")).value)
           val narrowed = query.nonEmpty || symbol.nonEmpty || kind.nonEmpty || maxDepth.nonEmpty
-          engine.outlineFiltered(
+          engine.source.outlineFiltered(
             uri,
             query,
             symbol,
@@ -1992,12 +1990,13 @@ private[mcp] object McpToolsGroupC:
                 val rawBytes = java.nio.file.Files.readAllBytes(file).nn
                 val rawText = new String(rawBytes, java.nio.charset.StandardCharsets.UTF_8).nn
                 val rawLines = rawText.split("\n", -1).toIndexedSeq
-                val lines = if a.docsMode == "strip" then az.stripComments(rawLines) else rawLines
+                val lines =
+                  if a.docsMode == "strip" then SourceText.stripComments(rawLines) else rawLines
                 annotationsOf(az, root, uri, rawText, lines, a.detailValue) match
                   case None                             => notFoundUri(uri.value)
                   case Some((engine, pcFallback, anns)) =>
                     val symbolsOn = a.symbolsOn
-                    val symbols = if symbolsOn then engine.symbolLegend(uri) else Nil
+                    val symbols = if symbolsOn then engine.source.symbolLegend(uri) else Nil
                     val fmt = a.formatValue
                     // import-explosion is the compilable rendering of symbols=on (and its diff):
                     // desugar wildcard / `given` imports into explicit ones so no name enters scope
@@ -2005,7 +2004,7 @@ private[mcp] object McpToolsGroupC:
                     val explode =
                       symbolsOn && (fmt == SourceFormat.Compilable || fmt == SourceFormat.Diff)
                     val displayLines =
-                      if explode then engine.explodeImports(uri, lines) else lines
+                      if explode then engine.source.explodeImports(uri, lines) else lines
                     val res = SourceView.result(
                       uri.value,
                       rawLines,
@@ -2062,7 +2061,7 @@ private[mcp] object McpToolsGroupC:
           resolveSymbolOrFqn(az, raw) match
             case None              => notFound(raw)
             case Some((sym, note)) =>
-              az.symbolDefinitionRange(sym) match
+              az.source.symbolDefinitionRange(sym) match
                 case None               => notFound(raw)
                 case Some((uri, range)) =>
                   renderRange(az, root, uri, range, a) match
@@ -2087,7 +2086,7 @@ private[mcp] object McpToolsGroupC:
         ) { a =>
           val uri = validatedArg(DocumentUri.from(a.file))
           val position = validatedArg(SourcePosition.from(a.line, a.column))
-          az.enclosingDefinitionRange(uri, position) match
+          az.source.enclosingDefinitionRange(uri, position) match
             case Some((_, range)) =>
               renderRange(az, root, uri, range, a) match
                 case None      => notFoundUri(uri.value)

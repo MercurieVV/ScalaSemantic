@@ -1,5 +1,7 @@
 package com.github.mercurievv.scalasemantic.analysis.render
 
+import com.github.mercurievv.scalasemantic.model.MethodSignature
+import com.github.mercurievv.scalasemantic.model.Parameter
 import com.github.mercurievv.scalasemantic.model.ParameterList
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
@@ -161,10 +163,48 @@ private[analysis] final class TypeRenderer(
       case s.NullConstant()     => "null"
       case _                    => ""
 
+  /** The signature of a `def` (type parameters, parameter lists with implicitness, result type,
+    * rendered header) or of a `val`/`var`/`lazy val` (its keyword and resolved type, no lists).
+    */
+  private[analysis] def methodSignatureOf(sym: String): Option[MethodSignature] =
+    index.info(sym).flatMap { info =>
+      val name = index.displayName(sym)
+      info.signature match
+        case m: s.MethodSignature =>
+          val tparams = scopeInfos(m.typeParameters).map(_.displayName).toList
+          val plists = m.parameterLists.map { scope =>
+            val params = scopeInfos(Some(scope)).map { p =>
+              Parameter(p.displayName, renderType(valueType(p)), isImplicit(p))
+            }.toList
+            ParameterList(params, params.nonEmpty && params.forall(_.isImplicit))
+          }.toList
+          val ret = renderType(m.returnType)
+          Some(
+            MethodSignature(
+              sym,
+              name,
+              tparams,
+              plists,
+              ret,
+              renderMethod(name, tparams, plists, ret)
+            )
+          )
+        case v: s.ValueSignature =>
+          val props = info.properties
+          val keyword =
+            if (props & s.SymbolInformation.Property.VAR.value) != 0 then "var"
+            else if (props & s.SymbolInformation.Property.LAZY.value) != 0 then "lazy val"
+            else "val"
+          val tpe = renderType(v.tpe)
+          Some(MethodSignature(sym, name, Nil, Nil, tpe, s"$keyword $name: $tpe"))
+        case _ => None
+    }
+
 private[analysis] object TypeRenderer:
 
-  /** How many lines a definition's signature may span before `ascribedInSignature` gives up: far
-    * beyond any real parameter list, small enough that an unbalanced bracket in a string cannot
-    * send the scan through the rest of the file.
+  /** The local symbols `doc` defines, by id. Local ids (`local0`, …) restart in every file, so only
+    * the document that defines a local knows its type: renderers and helpers built for one document
+    * take these as their `locals`.
     */
-  val MaxSignatureLines: Int = 200
+  def localsOf(index: SemanticIndex, doc: s.TextDocument): Map[String, s.SymbolInformation] =
+    doc.symbols.iterator.filter(si => index.isLocal(si.symbol)).map(si => si.symbol -> si).toMap

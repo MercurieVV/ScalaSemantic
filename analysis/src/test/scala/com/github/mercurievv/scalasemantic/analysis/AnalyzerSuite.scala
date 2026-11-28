@@ -388,13 +388,13 @@ class AnalyzerSuite extends munit.FunSuite:
     val docUri = "demo/Kennel.scala"
     val uri = DocumentUri.from(docUri).fold(fail(_), identity)
     val withPc = Analyzer(AnalysisContext(az.ctx.index, Some(backend)))
-    assertEquals(withPc.outline(uri), None, "the buffer is not in the disk index")
+    assertEquals(withPc.source.outline(uri), None, "the buffer is not in the disk index")
 
     val overlaid = withPc.withBuffer(file.toUri, code, docUri)
     val pcOnly = withPc.bufferOnly(file.toUri, code, docUri).getOrElse(fail("no PC backend"))
     List("withBuffer" -> overlaid, "bufferOnly" -> pcOnly).foreach { (how, live) =>
       assert(live.ctx.index.document(docUri).isDefined, s"$how: the context holds the buffer")
-      val top = live.outline(uri).getOrElse(fail(s"$how: no outline for the buffer"))
+      val top = live.source.outline(uri).getOrElse(fail(s"$how: no outline for the buffer"))
       val kennel = top.find(_.name == "Kennel").getOrElse(fail(s"$how: no Kennel in $top"))
       assertEquals(kennel.children.map(_.name), List("adopt"), how)
     }

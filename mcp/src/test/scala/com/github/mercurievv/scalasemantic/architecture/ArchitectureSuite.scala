@@ -58,12 +58,12 @@ class ArchitectureSuite extends munit.FunSuite:
       "localTypeText",
       "typeParameterNames",
       "valueType",
-      "isImplicit"
+      "isImplicit",
+      "methodSignatureOf"
     )
     val defined = ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}render/")
     val missing = movedNames.filterNot(n => defined.exists(_.endsWith(s"TypeRenderer#$n().")))
     assertEquals(missing, Nil)
-    assert(defined.exists(_.endsWith("TypeRenderer.MaxSignatureLines.")), defined.toString)
     val stale = ArchitectureRules
       .symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}AnalyzerHelpers.scala")
       .filter(sym => movedNames.exists(n => sym.endsWith(s"#$n().")))
@@ -77,7 +77,6 @@ class ArchitectureSuite extends munit.FunSuite:
       "relatedUsages",
       "methodSignature",
       "methodOrTermSignature",
-      "methodSignatureOf",
       "classHierarchy",
       "findOverloads",
       "members",
@@ -145,3 +144,79 @@ class ArchitectureSuite extends munit.FunSuite:
       .symbolsDefinedIn(az.ctx.index, "mcp/src/main/")
       .filter(_.endsWith("mcpGlobMatcher()."))
     assertEquals(mcpGlob, Nil, "one glob matcher, in SymbolQueries")
+
+  test("source methods live in SourceService and its helpers"):
+    val az = analyzer
+    val serviceNames = List(
+      "holeContext",
+      "definitionExcerpt",
+      "outline",
+      "outlineFiltered",
+      "outlineSignature",
+      "dottedFqn",
+      "symbolDefinitionRange",
+      "outlineSpan",
+      "innermostContaining",
+      "enclosingDefinitionRange",
+      "sourceAnnotations",
+      "symbolLegend",
+      "explodeImports",
+      "sourceMd5"
+    )
+    val annotationNames = List(
+      "includeInOutline",
+      "syntheticAnnotation",
+      "insertedSymbol",
+      "insertedName",
+      "treeSymbols",
+      "givenDisplay",
+      "functionAnchor",
+      "convertedText",
+      "renderTree",
+      "renderUsingArg",
+      "typeApplyOriginalRange",
+      "originalText",
+      "defTypeAnnotation"
+    )
+    val textNames = List("stripComments", "alreadyAscribed", "ascribedInSignature")
+    val looseObjects = List(
+      "InlineEnrich",
+      "SourceDiff",
+      "SourceSentinel",
+      "RangeSelector",
+      "OutlineFilter",
+      "HoleContextMapping"
+    )
+    val defined = ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}source/")
+    val missing =
+      serviceNames.filterNot(n => defined.exists(_.endsWith(s"SourceService#$n()."))) ++
+        annotationNames.filterNot(n => defined.exists(_.endsWith(s"SyntheticAnnotations#$n()."))) ++
+        textNames.filterNot(n => defined.exists(_.endsWith(s"SourceText.$n()."))) ++
+        List("ElaboratedCalls#fullAnnotations().").filterNot(n => defined.exists(_.endsWith(n))) ++
+        looseObjects.filterNot(n =>
+          defined.contains(s"com/github/mercurievv/scalasemantic/analysis/source/$n.")
+        )
+    assertEquals(missing, Nil)
+    val vals = List(
+      "SyntheticAnnotations#outlineKinds.",
+      "SyntheticAnnotations#annotatedDefKinds.",
+      "SourceText.MaxSignatureLines."
+    )
+    assertEquals(vals.filterNot(v => defined.exists(_.endsWith(v))), Nil)
+    assert(
+      ArchitectureRules
+        .symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}Analyzer.scala")
+        .exists(_.endsWith("Analyzer#source.")),
+      "Analyzer exposes the source service"
+    )
+    val allNames = serviceNames ++ annotationNames ++ textNames ++ List("fullAnnotations")
+    val stale = List("Analyzer.scala", "AnalyzerHelpers.scala")
+      .flatMap(f => ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}$f"))
+      .filter(sym => allNames.exists(n => sym.endsWith(s"#$n().") || sym.endsWith(s".$n().")))
+    assertEquals(stale, Nil, "moved, not copied")
+    val staleLoose = (looseObjects.map(n => s"$n.scala") ++ List("render/"))
+      .flatMap(f => ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}$f"))
+      .filter(sym =>
+        looseObjects.exists(n => sym.endsWith(s"/$n.")) || sym.endsWith("MaxSignatureLines.")
+      )
+    assertEquals(staleLoose, Nil, "one definition each, in analysis.source")

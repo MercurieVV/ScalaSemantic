@@ -127,15 +127,19 @@ class AnalyzerPcSuite extends munit.FunSuite:
       "  def bark(loud: Boolean): Int = 1\n  def fetch(): String = \"ball\""
     )
     val pcOnly = az.bufferOnly(uri, edited, "Dog.scala").getOrElse(fail("no PC backend"))
-    val top = pcOnly.outline(doc("Dog.scala")).getOrElse(fail("no outline for the buffer"))
+    val top = pcOnly.source.outline(doc("Dog.scala")).getOrElse(fail("no outline for the buffer"))
     val dog = top.find(_.name == "Dog").getOrElse(fail(s"no Dog in ${top.map(_.name)}"))
     assert(dog.children.exists(_.name == "fetch"), dog.children.map(_.name).toString)
-    assertEquals(az.outline(doc("Dog.scala")), None, "the disk index has nothing for this file")
+    assertEquals(
+      az.source.outline(doc("Dog.scala")),
+      None,
+      "the disk index has nothing for this file"
+    )
   }
 
   test("outlineFiltered narrows an uncompiled buffer to one declaration plus its context") {
     val pcOnly = az.bufferOnly(uri, source, "Dog.scala").getOrElse(fail("no PC backend"))
-    val top = pcOnly
+    val top = pcOnly.source
       .outlineFiltered(doc("Dog.scala"), query = Some("bark"))
       .getOrElse(fail("no outline for the buffer"))
     assertEquals(top.map(_.name), List("Dog"), "the enclosing class is kept as context")
