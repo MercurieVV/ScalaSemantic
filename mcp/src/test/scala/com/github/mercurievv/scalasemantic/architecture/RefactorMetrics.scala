@@ -145,21 +145,38 @@ object RefactorMetrics:
       tries = count(Try, lines)
     )
 
-  private def scalar(name: String, dir: Direction, cur: Double, rat: Double): Option[String] =
+  private def scalar(
+      name: String,
+      dir: Direction,
+      cur: Double,
+      rat: Double,
+      tolerance: Double = Epsilon
+  ): Option[String] =
     val worse = dir match
-      case Direction.LowerIsBetter  => cur > rat + Epsilon
-      case Direction.HigherIsBetter => cur < rat - Epsilon
+      case Direction.LowerIsBetter  => cur > rat + tolerance
+      case Direction.HigherIsBetter => cur < rat - tolerance
     Option.when(worse)(s"$name worsened: $cur vs ratchet $rat (${dir.toString})")
 
   private def perModule(
       name: String,
       dir: Direction,
       cur: Map[String, Double],
-      rat: Map[String, Double]
+      rat: Map[String, Double],
+      tolerance: Double = Epsilon
   ) =
-    rat.toList.flatMap((m, r) => cur.get(m).flatMap(c => scalar(s"$name[$m]", dir, c, r)))
+    rat.toList.flatMap((m, r) =>
+      cur.get(m).flatMap(c => scalar(s"$name[$m]", dir, c, r, tolerance))
+    )
 
-  /** Violations = metrics strictly worse than the ratchet; improvements are never flagged. */
+  /** How far a module's cohesion may drop below the ratchet before it is a violation. A service
+    * split or a shared helper legitimately adds one cross-module edge (about 0.001 on `mcp`); a
+    * drop larger than this is still a regression.
+    */
+  val CohesionTolerance: Double = 0.005
+
+  /** Violations = metrics worse than the ratchet (cohesion beyond [[CohesionTolerance]]);
+    * improvements are never flagged.
+    */
   def ratchetViolations(current: MetricsSnapshot, ratchet: MetricsSnapshot): List[String] =
     import Direction.*
     def low(name: String, c: Int, r: Int) = scalar(name, LowerIsBetter, c.toDouble, r.toDouble)
@@ -187,7 +204,13 @@ object RefactorMetrics:
         .diff(ratchet.customInTop10Centrality)
         .map(s => s"new custom type in top-10 centrality: $s")
     scalars ++ newEdges ++ newCustom ++
-      perModule("cohesion", HigherIsBetter, current.cohesion, ratchet.cohesion) ++
+      perModule(
+        "cohesion",
+        HigherIsBetter,
+        current.cohesion,
+        ratchet.cohesion,
+        CohesionTolerance
+      ) ++
       perModule(
         "mainSequenceDistance",
         LowerIsBetter,

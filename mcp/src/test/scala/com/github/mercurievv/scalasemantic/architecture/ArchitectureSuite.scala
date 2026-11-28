@@ -35,6 +35,14 @@ class ArchitectureSuite extends munit.FunSuite:
     val worseCohesion = b.copy(cohesion = b.cohesion.view.mapValues(_ - 0.1).toMap)
     assertEquals(RefactorMetrics.ratchetViolations(worseCohesion, b).size, b.cohesion.size)
 
+  test("cohesion drops within CohesionTolerance are not violations; larger ones are"):
+    val b = ratchet
+    val tol = RefactorMetrics.CohesionTolerance
+    val within = b.copy(cohesion = b.cohesion.view.mapValues(_ - tol / 2).toMap)
+    assertEquals(RefactorMetrics.ratchetViolations(within, b), Nil)
+    val beyond = b.copy(cohesion = b.cohesion.view.mapValues(_ - tol * 2).toMap)
+    assertEquals(RefactorMetrics.ratchetViolations(beyond, b).size, b.cohesion.size)
+
   private val AnalysisPkg = "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/"
 
   test("render methods live in TypeRenderer"):
@@ -133,3 +141,7 @@ class ArchitectureSuite extends munit.FunSuite:
       .flatMap(f => ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}$f"))
       .filter(sym => allNames.exists(n => sym.endsWith(s"#$n().") || sym.endsWith(s".$n().")))
     assertEquals(stale, Nil, "moved, not copied")
+    val mcpGlob = ArchitectureRules
+      .symbolsDefinedIn(az.ctx.index, "mcp/src/main/")
+      .filter(_.endsWith("mcpGlobMatcher()."))
+    assertEquals(mcpGlob, Nil, "one glob matcher, in SymbolQueries")

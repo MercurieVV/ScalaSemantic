@@ -7,6 +7,7 @@ import com.github.mercurievv.scalasemantic.analysis.LiteralTokens
 import com.github.mercurievv.scalasemantic.analysis.RangeSelector
 import com.github.mercurievv.scalasemantic.analysis.SourceDiff
 import com.github.mercurievv.scalasemantic.analysis.SourceSentinel
+import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.model.ContractResult
@@ -614,16 +615,6 @@ private[mcp] object McpToolsSupport:
       Some("location" -> J.str(loc(hit.location))),
       opt(hit.context.nonEmpty, "context" -> strs(hit.context))
     )
-
-  /** Glob predicate: `*` matches any run of chars, the rest is literal, unanchored; `None` keeps
-    * all. Same as `SymbolQueries.globMatcher`, kept local so mcp gains no edge into analysis.
-    */
-  private[mcp] def mcpGlobMatcher(pattern: Option[String]): String => Boolean =
-    pattern match
-      case None       => _ => true
-      case Some(glob) =>
-        val regex = glob.split("\\*", -1).map(java.util.regex.Pattern.quote).mkString(".*").r
-        uri => regex.findFirstIn(uri).isDefined
 
   /** Directory name segments to skip while walking `root` for `search_text` — build output and VCS
     * metadata are never source we want matched, and skipping them keeps the walk fast.
@@ -2223,7 +2214,7 @@ private[mcp] object McpToolsGroupD:
           val query = a.query
           val useRegex = a.regex.getOrElse(false)
           val caseSensitive = a.caseSensitive.getOrElse(false)
-          val keep = mcpGlobMatcher(a.pathFilter)
+          val keep = SymbolQueries.globMatcher(a.pathFilter)
           val limit = validatedArg(PositiveInt.from(a.limit.getOrElse(200), "limit")).value
           val patternText = if useRegex then query else java.util.regex.Pattern.quote(query)
           val flags = if caseSensitive then 0 else java.util.regex.Pattern.CASE_INSENSITIVE
