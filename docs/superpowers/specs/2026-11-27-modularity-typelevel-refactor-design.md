@@ -142,7 +142,7 @@ it with `limit` large enough to cover all in-project types and filters fixture/t
 | M5 | **Max layer depth** (longest type-dependency chain) — the direct over-layering measure | 12 (`Mcp.`) | ≤ 8, no rise per PR |
 | M6 | Max efferent Ce of a non-codec type (god-class signal) | 45 `Analyzer#`, 24 `McpToolsSupport.` | ≤ 15 |
 | M6a | Max Ca × Ce product of one type (hub that everyone uses and that uses everything) | 945 `Analyzer#` | ≤ 150 |
-| M6b | Module cohesion = intra-module edge weight / all edge weight touching the module (from `dependencies`) | Phase 0 per module | ≥ baseline each module; `analysis` and `mcp` +20% |
+| M6b | Module cohesion = intra-module edge weight / (intra + outgoing cross-module edge weight), i.e. over edges *from* the module only (from `dependencies`); incoming references do not count against a module | Phase 0 per module | ≥ baseline each module; `analysis` and `mcp` +20% |
 | M6c | Module distance from main sequence D = abs(A + I − 1); A = abstract types / types (from SemanticIndex kinds) | Phase 0 per module | `core`/`domain` ≤ 0.3; no module worsens |
 | M6d | Custom infrastructure in top-10 centrality | `J.` (Ca 39), `J.V#` | none (only domain types like `Location`, `Range`) |
 | M6e | Per-dimension check: `implicit` edges cross only typeclass-instance boundaries (wire codecs, cats instances) | Phase 0 | no new cross-module implicit edges outside wire |

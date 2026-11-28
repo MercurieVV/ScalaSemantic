@@ -86,10 +86,11 @@ object RefactorMetrics:
     }
 
     val cohesion = productModules.map { m =>
-      val touching =
-        deps.filter(d => moduleOf(d.from) == m || moduleOf(d.to) == m).map(_.weight).sum
+      // Outgoing edges only: being depended on is not a cohesion defect, so incoming references
+      // must not count against a module (a leaf like `core` would otherwise score near zero).
+      val outgoing = deps.filter(d => moduleOf(d.from) == m).map(_.weight).sum
       val intra = deps.filter(d => moduleOf(d.from) == m && moduleOf(d.to) == m).map(_.weight).sum
-      m -> (if touching == 0 then 0.0 else intra.toDouble / touching)
+      m -> (if outgoing == 0 then 0.0 else intra.toDouble / outgoing)
     }.toMap
 
     val distance = productModules.flatMap { m =>
