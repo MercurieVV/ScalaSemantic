@@ -171,7 +171,7 @@ class AnalyzerToolsPropertySuite extends munit.ScalaCheckSuite:
       val range = SourceRange.from(2, 0, 5, 0).fold(err => fail(err), identity)
       val name = ScalaIdentifier.from("gen0").fold(err => fail(err), identity)
       val docUri = DocumentUri.from("ex.scala").fold(err => fail(err), identity)
-      val plan = az.extractMethodPlan(docUri, range, name).getOrElse(fail("not indexed"))
+      val plan = az.plans.extractMethodPlan(docUri, range, name).getOrElse(fail("not indexed"))
 
       val expectedParams = locals.collect {
         case (_, disp, spec) if spec.refInside && !spec.defInside => disp

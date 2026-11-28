@@ -288,3 +288,15 @@ class ArchitectureSuite extends munit.FunSuite:
       serviceNames.exists(n => sym.endsWith(s"#$n().")) || sym.endsWith("#reverseCallGraph.")
     )
     assertEquals(stale, Nil, "moved, not copied")
+
+  test("plans methods live in PlanService"):
+    val az = analyzer
+    val serviceNames = List("renamePlan", "batchRenamePlan", "movePlan", "extractMethodPlan")
+    val defined = ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}plans/")
+    val missing = serviceNames.filterNot(n => defined.exists(_.endsWith(s"PlanService#$n().")))
+    assertEquals(missing, Nil)
+    val inAnalyzer =
+      ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}Analyzer.scala")
+    assert(inAnalyzer.exists(_.endsWith("Analyzer#plans.")), "Analyzer exposes the plan service")
+    val stale = inAnalyzer.filter(sym => serviceNames.exists(n => sym.endsWith(s"#$n().")))
+    assertEquals(stale, Nil, "moved, not copied")

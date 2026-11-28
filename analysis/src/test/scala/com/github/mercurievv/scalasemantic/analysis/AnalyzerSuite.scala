@@ -272,7 +272,7 @@ class AnalyzerSuite extends munit.FunSuite:
   }
 
   test("movePlan relocates a symbol and rewrites its FQN, keeping every usage") {
-    val p = az.movePlan(sym(Animal), pkg("com/github/mercurievv/scalasemantic/relocated/"))
+    val p = az.plans.movePlan(sym(Animal), pkg("com/github/mercurievv/scalasemantic/relocated/"))
     assertEquals(p.fromFqn, "com.github.mercurievv.scalasemantic.fixtures.Animal")
     assertEquals(p.toFqn, "com.github.mercurievv.scalasemantic.relocated.Animal")
     assert(p.definition.nonEmpty, "Animal should have a definition to relocate")
@@ -296,7 +296,7 @@ class AnalyzerSuite extends munit.FunSuite:
       )
     )
     val mz = Analyzer(AnalysisContext(new SemanticIndex(Vector(docA, docB))))
-    val p = mz.movePlan(sym("pkgA/Foo#"), pkg("pkgC/"))
+    val p = mz.plans.movePlan(sym("pkgA/Foo#"), pkg("pkgC/"))
     // the definition's own file moves with it (no import edit there); only Bar.scala needs one
     assertEquals(p.imports, List(MoveImport("b/Bar.scala", "pkgA.Foo", "pkgC.Foo")))
   }
@@ -360,7 +360,8 @@ class AnalyzerSuite extends munit.FunSuite:
   }
 
   test("renamePlan of a case class rewrites its construction sites too") {
-    val plan = az.renamePlan(sym(Order), ScalaIdentifier.from("Purchase").fold(fail(_), identity))
+    val plan =
+      az.plans.renamePlan(sym(Order), ScalaIdentifier.from("Purchase").fold(fail(_), identity))
     val classOnly = az.symbols.findUsages(sym(Order), None, Some(Set.empty))
     assert(
       plan.editCount > classOnly.definitions.size + classOnly.references.size,

@@ -342,7 +342,7 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     val az = Analyzer(AnalysisContext(index(foo, inDest, inSource, elsewhere)))
     val sym = SemanticDbSymbol.from("m/pkg/Foo#").fold(fail(_), identity)
     val dest = PackageSymbol.from("m/dest/").fold(fail(_), identity)
-    val plan = az.movePlan(sym, dest)
+    val plan = az.plans.movePlan(sym, dest)
     assertEquals(plan.fromFqn, "m.pkg.Foo")
     assertEquals(plan.toFqn, "m.dest.Foo")
     // the definition is the DEFINITION occurrence, not the first reference (kills `== DEFINITION`->`!=`)
@@ -381,7 +381,8 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     val az = Analyzer(AnalysisContext(index(doc("ex.scala", symbols, occs))))
     val range = SourceRange.from(2, 0, 5, 0).fold(fail(_), identity)
     val name = ScalaIdentifier.from("extracted").fold(fail(_), identity)
-    val plan = az.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
+    val plan =
+      az.plans.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
     assertEquals(plan.parameters.map(_.name), List("a"), "free var read inside")
     assertEquals(plan.returns.map(_.name), List("b"), "defined inside, read after")
     assertEquals(plan.returnType, "Int")
@@ -535,7 +536,8 @@ class AnalyzerToolsSuite extends munit.FunSuite:
       Analyzer(AnalysisContext(index(doc("ex.scala", Seq(exMethod, exLocal("local0", "a")), occs))))
     val range = SourceRange.from(2, 0, 5, 0).fold(fail(_), identity)
     val name = ScalaIdentifier.from("ex0").fold(fail(_), identity)
-    val plan = az.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
+    val plan =
+      az.plans.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
     assertEquals(plan.parameters, Nil)
     assertEquals(plan.returns, Nil)
     assertEquals(plan.returnType, "Unit")
@@ -558,7 +560,8 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     val az = Analyzer(AnalysisContext(index(doc("ex.scala", symbols, occs))))
     val range = SourceRange.from(2, 0, 5, 0).fold(fail(_), identity)
     val name = ScalaIdentifier.from("ex2").fold(fail(_), identity)
-    val plan = az.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
+    val plan =
+      az.plans.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
     assertEquals(plan.parameters.map(_.name), List("a"))
     assertEquals(plan.returns.map(_.name), List("b", "c"))
     assertEquals(plan.returnType, "(Int, Int)")
@@ -582,7 +585,8 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     val az = Analyzer(AnalysisContext(index(doc("ex.scala", symbols, occs))))
     val range = SourceRange.from(2, 0, 5, 0).fold(fail(_), identity)
     val name = ScalaIdentifier.from("exp").fold(fail(_), identity)
-    val plan = az.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
+    val plan =
+      az.plans.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
     assertEquals(plan.signature, "def exp(a: Int, b: Int): Unit")
     assertEquals(plan.call, "exp(a, b)")
 
@@ -604,7 +608,8 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     val az = Analyzer(AnalysisContext(index(doc("ex.scala", symbols, occs))))
     val range = SourceRange.from(2, 0, 5, 0).fold(fail(_), identity)
     val name = ScalaIdentifier.from("exe").fold(fail(_), identity)
-    val plan = az.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
+    val plan =
+      az.plans.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
     assertEquals(plan.enclosingMethod, None, "a range-less method def cannot enclose the selection")
 
   // ==================== ranked structure symbols: path filter =================

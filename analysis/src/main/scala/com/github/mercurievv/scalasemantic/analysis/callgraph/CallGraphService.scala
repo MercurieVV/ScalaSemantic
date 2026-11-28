@@ -11,8 +11,8 @@ import scala.meta.internal.semanticdb as s
 /** The call-graph tools: the shortest call path between two methods, a method's call hierarchy and
   * how a value flows across method boundaries. The caller -> callee graph is built once per service
   * from occurrences in the index — everything it reads is its [[AnalysisContext]], so a rebuilt or
-  * buffer-overlaid context yields a fresh graph. Symbol lookups come from
-  * [[symbols.SymbolQueries]], rendering from [[render.TypeRenderer]].
+  * buffer-overlaid context yields a fresh graph. Symbol lookups come from [[SymbolQueries]],
+  * rendering from [[TypeRenderer]].
   */
 final class CallGraphService(val ctx: AnalysisContext):
 

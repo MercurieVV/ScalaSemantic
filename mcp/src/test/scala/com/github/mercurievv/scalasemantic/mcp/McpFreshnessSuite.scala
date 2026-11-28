@@ -101,8 +101,9 @@ class McpFreshnessSuite extends munit.FunSuite:
     }
   }
 
-  // Every service group (symbols, source, callGraph, structure) is derived from the one AnalysisContext of
-  // the rebuilt analyzer, so none of them may keep answering from the index captured before.
+  // Every service group is derived from the one AnalysisContext of the rebuilt analyzer, so none of
+  // them may keep answering from the index captured before. Checked here: symbols (find_symbol,
+  // find_usages), source (document_outline), callGraph (call_path) and plans (rename_plan).
   test("every service group sees a symbol added after rebuild") {
     val root = Files.createTempDirectory("mcp-stale-groups").nn
     writeSemanticdb(root, "Alpha.scala", doc("Alpha.scala", "Alpha", "demo/Alpha#"))
@@ -111,6 +112,8 @@ class McpFreshnessSuite extends munit.FunSuite:
       assertEquals(call("find_symbol", J.obj("query" -> "Beta"))("count").num, 0.0)
       val runToHelper = J.obj("from" -> "demo/Beta#run().", "to" -> "demo/Beta#helper().")
       assertEquals(call("call_path", runToHelper)("reachable").bool, false)
+      val renameBeta = J.obj("symbol" -> "demo/Beta#", "newName" -> "Gamma")
+      assertEquals(call("rename_plan", renameBeta)("editCount").num, 0.0)
 
       val beta = doc("Beta.scala", "Beta", "demo/Beta#").copy(occurrences =
         Seq(
@@ -146,6 +149,7 @@ class McpFreshnessSuite extends munit.FunSuite:
       val outline = call("document_outline", J.obj("uri" -> "Beta.scala"))
       assertEquals(outline("outline")(0)("name").str, "Beta", "source: document_outline")
       assertEquals(call("call_path", runToHelper)("reachable").bool, true, "callGraph: call_path")
+      assertEquals(call("rename_plan", renameBeta)("editCount").num, 1.0, "plans: rename_plan")
       assertEquals(builds.get(), 2, "one rebuild serves every group")
     }
   }

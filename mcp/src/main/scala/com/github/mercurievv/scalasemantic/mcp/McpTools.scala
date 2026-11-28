@@ -2130,7 +2130,7 @@ private[mcp] object McpToolsGroupD:
             "with the new name — no grep over-match (comments, strings, unrelated same-named identifiers " +
             "are never touched). The server is read-only: apply the returned edits yourself."
         ) { a =>
-          val p = az.renamePlan(
+          val p = az.plans.renamePlan(
             validatedArg(SemanticDbSymbol.from(a.symbol)),
             validatedArg(ScalaIdentifier.from(a.newName))
           )
@@ -2159,7 +2159,7 @@ private[mcp] object McpToolsGroupD:
             "read-only: apply the returned edits yourself."
         ) { a =>
           val requests = a.renames.map(r => RenameRequest(r.symbol, r.newName))
-          val plan = az.batchRenamePlan(requests)
+          val plan = az.plans.batchRenamePlan(requests)
           def editStr(e: RenameEdit): String =
             s"${e.uri}:${e.range.start.line}:${e.range.start.character}-${e.range.end.character}"
           jobj(
@@ -2271,7 +2271,7 @@ private[mcp] object McpToolsGroupD:
             "already in the destination package needs none). `newOwner` is the destination package symbol, " +
             "e.g. `com/foo/bar/`; the simple name is unchanged. Read-only — apply the edits yourself."
         ) { a =>
-          val p = az.movePlan(
+          val p = az.plans.movePlan(
             validatedArg(SemanticDbSymbol.from(a.symbol)),
             validatedArg(PackageSymbol.from(a.newOwner))
           )
@@ -2319,7 +2319,7 @@ private[mcp] object McpToolsGroupD:
             case Some(src) =>
               az.bufferOnly(root.resolve(uri.value).toUri, src, uri.value).getOrElse(az)
             case None => az
-          engine.extractMethodPlan(
+          engine.plans.extractMethodPlan(
             uri,
             validatedArg(
               SourceRange.from(a.startLine, a.startCharacter, a.endLine, a.endCharacter)

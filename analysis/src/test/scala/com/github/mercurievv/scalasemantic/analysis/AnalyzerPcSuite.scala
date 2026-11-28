@@ -105,7 +105,7 @@ class AnalyzerPcSuite extends munit.FunSuite:
   test("extractMethodPlan derives params (free vars), returns (live-out), and the call site") {
     val live = az.bufferOnly(calcFile.toUri, calc, "Calc.scala").getOrElse(fail("no PC backend"))
     // Select lines 5..6 (`val b = a * 2` and `val c = b + a`); end is exclusive at (7, 0).
-    val p = live
+    val p = live.plans
       .extractMethodPlan(doc("Calc.scala"), range(5, 0, 7, 0), id("compute"))
       .getOrElse(fail("expected an extract plan"))
     // `a` is read inside but defined above the selection → a parameter.
