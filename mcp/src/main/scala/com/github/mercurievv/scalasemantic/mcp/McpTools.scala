@@ -1,8 +1,8 @@
 package com.github.mercurievv.scalasemantic.mcp
 
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.analysis.ContractClauses
-import com.github.mercurievv.scalasemantic.analysis.LiteralTokens
+import com.github.mercurievv.scalasemantic.analysis.structure.ContractClauses
+import com.github.mercurievv.scalasemantic.analysis.structure.LiteralTokens
 import com.github.mercurievv.scalasemantic.analysis.source.*
 import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
@@ -395,25 +395,6 @@ private[mcp] object McpToolsSupport:
 
   private[mcp] def round2(d: Double): Double = math.round(d * 100.0) / 100.0
   private[mcp] def round3(d: Double): Double = math.round(d * 1000.0) / 1000.0
-
-  /** Optional structural-metric fields (layer / centrality / inCycle) for a type symbol, for
-    * badging find_symbol / class_hierarchy results when `on`. Empty when off or the symbol is not a
-    * type node.
-    */
-  private[mcp] def metricFields(
-      az: Analyzer,
-      symbol: String,
-      on: Boolean
-  ): List[Option[(String, Json)]] =
-    if !on then Nil
-    else
-      az.metricsOf(symbol).toList.flatMap { s =>
-        List(
-          Some("layer" -> J.num(s.combined.layer)),
-          Some("centrality" -> J.num(round3(s.combined.centrality))),
-          opt(s.combined.inCycle, "inCycle" -> J.bool(true))
-        )
-      }
 
   private[mcp] def loc(l: Location): String = Locations.format(l)
 
@@ -1166,7 +1147,8 @@ private[mcp] object McpToolsGroupA:
             query = q,
             count = results.size,
             symbols = results.map { r =>
-              val m = if withMetrics then az.metricsOf(r.symbol).toList.headOption else None
+              val m =
+                if withMetrics then az.structure.metricsOf(r.symbol).toList.headOption else None
               SymbolHit(
                 symbol = r.symbol,
                 name = r.displayName,
@@ -1304,7 +1286,8 @@ private[mcp] object McpToolsGroupA:
                 case None    => Lookup.Missing(symbol.value)
                 case Some(h) =>
                   val m =
-                    if a.metrics.getOrElse(false) then az.metricsOf(symbol.value).toList.headOption
+                    if a.metrics.getOrElse(false) then
+                      az.structure.metricsOf(symbol.value).toList.headOption
                     else None
                   def section(name: String, rs: List[SymbolRef]): Option[List[RefOut]] =
                     Option.when(want(name) && rs.nonEmpty)(rs.map(RefOut.from(_, detailed)))
@@ -1759,10 +1742,10 @@ private[mcp] object McpToolsGroupC:
             "understand first. A cyclic node shares its cycle's layer (intra-cycle order undefined) and " +
             "is marked `inCycle` — never given a faked layer."
         ) { a =>
-          val res = az.structure()
+          val res = az.structure.structure()
           val dim = validatedArg(StructureDimension.from(a.dimension.getOrElse("")))
           val sortKey = validatedArg(StructureSort.from(a.sort.getOrElse("")))
-          val ranked = az.rankedStructureSymbols(
+          val ranked = az.structure.rankedStructureSymbols(
             dim,
             sortKey,
             validatedArg(PositiveInt.from(a.limit.getOrElse(30), "limit")),
@@ -2434,7 +2417,7 @@ private[mcp] object McpToolsGroupD:
           val minSize = validatedArg(PositiveInt.from(a.minSize.getOrElse(15), "minSize"))
           val pathFilter = a.pathFilter
           val showSource = a.showSource.getOrElse(false)
-          val res = az.analyzeDuplications(root, minSize, pathFilter)
+          val res = az.structure.analyzeDuplications(root, minSize, pathFilter)
           jobj(
             Some("groupsCount" -> J.num(res.groups.size)),
             Some(

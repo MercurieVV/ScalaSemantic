@@ -16,7 +16,7 @@ import scala.util.Try
 /** Property-based tests for the pure helper methods in [[symbols.SymbolQueries]],
   * [[render.TypeRenderer]], [[implicits.ImplicitQueries]] and [[source.SourceText]] that are
   * stateless or only depend on the empty index. These are fast, filter-safe, and cover behaviours
-  * that the example-based [[AnalyzerHelpersSuite]] expresses as a fixed list of concrete inputs.
+  * that the example-based [[SharedHelpersSuite]] expresses as a fixed list of concrete inputs.
   *
   * Properties covered:
   *   - **rangeContains**: the inclusive-start/exclusive-end containment contract expressed as
@@ -42,7 +42,7 @@ import scala.util.Try
   * (`endLine >= startLine`; if same line `endChar >= startChar`; all values non-negative) and the
   * query position must also be non-negative. Generators therefore always produce valid inputs.
   */
-class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
+class SharedHelpersPropertySuite extends munit.ScalaCheckSuite:
 
   private val h = ImplicitQueries(SemanticIndex.fromRoots(Nil))
   private val q = SymbolQueries(SemanticIndex.fromRoots(Nil))
@@ -204,7 +204,7 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
   // linearize (transitive parents over an arbitrary class DAG)
   // ---------------------------------------------------------------------------
   //
-  // Generalises the fixed diamond in AnalyzerHelpersSuite ("linearize de-duplicates a diamond"):
+  // Generalises the fixed diamond in SharedHelpersSuite ("linearize de-duplicates a diamond"):
   // over any acyclic class hierarchy, linearize must (a) return each ancestor exactly once, and
   // (b) return exactly the transitive parent set of the root. Acyclicity is guaranteed by only
   // letting a class `c$i` extend classes `c$j` with `j > i`, so parent edges always point to a
@@ -284,7 +284,7 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
   // alreadyAscribed
   // ---------------------------------------------------------------------------
   //
-  // Generalises the fixed line/nameStart examples in AnalyzerHelpersSuite over synthetic
+  // Generalises the fixed line/nameStart examples in SharedHelpersSuite over synthetic
   // bracket/colon/equals strings: an independently-written (imperative, not tail-recursive)
   // scan must agree with the production implementation for every nesting depth and start index.
 

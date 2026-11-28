@@ -1,4 +1,4 @@
-package com.github.mercurievv.scalasemantic.analysis.graph
+package com.github.mercurievv.scalasemantic.analysis.structure
 
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 

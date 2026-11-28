@@ -67,7 +67,7 @@ object RefactorMetrics:
     // orphans of moved sources would count their symbols twice
     val index = SemanticIndex(full.documents.filter(d => isMainDoc(d) && hasSource(root)(d)))
     val analyzer = Analyzer(AnalysisContext(index))
-    val st: StructureResult = analyzer.structure()
+    val st: StructureResult = analyzer.structure.structure()
     val prod = productModules.toSet
     val syms = st.symbols.filter(s => prod(s.module))
     val moduleOf = syms.map(s => s.symbol -> s.module).toMap
@@ -114,7 +114,7 @@ object RefactorMetrics:
 
     val dupGroups =
       val minSize = PositiveInt.from(40, "minSize").fold(sys.error, identity)
-      analyzer
+      analyzer.structure
         .analyzeDuplications(root, minSize, Some("/src/main/"))
         .groups
         .map(_.occurrences.map(o => (o.location.uri, o.location.range.start.line)).toSet)

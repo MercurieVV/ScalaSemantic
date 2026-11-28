@@ -165,11 +165,11 @@ module_test_filters() {
         "com.github.mercurievv.scalasemantic.analysis.CompatSuite" \
         "com.github.mercurievv.scalasemantic.model.ModelsSuite" \
         "com.github.mercurievv.scalasemantic.model.InputTypesSuite" \
-        "com.github.mercurievv.scalasemantic.analysis.AnalyzerHelpersSuite" \
+        "com.github.mercurievv.scalasemantic.analysis.SharedHelpersSuite" \
         "com.github.mercurievv.scalasemantic.analysis.AnalyzerCoreSuite" \
-        "com.github.mercurievv.scalasemantic.analysis.graph.StructureMetricsSuite" \
+        "com.github.mercurievv.scalasemantic.analysis.structure.StructureMetricsSuite" \
         "com.github.mercurievv.scalasemantic.analysis.AnalyzerToolsSuite" \
-        "com.github.mercurievv.scalasemantic.analysis.DuplicationAnalyzerSuite"
+        "com.github.mercurievv.scalasemantic.analysis.structure.DuplicationAnalyzerSuite"
       ;;
     core)
       printf '%s\n' "com.github.mercurievv.scalasemantic.semanticdb.SemanticIndexSuite"
@@ -189,7 +189,7 @@ module_mutate_patterns() {
     analysis)
       printf '%s\n' \
         "analysis/src/main/scala/**/*.scala" \
-        "!analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/DuplicationAnalyzer.scala"
+        "!analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/structure/DuplicationAnalyzer.scala"
       ;;
     core)
       printf '%s\n' "core/src/main/scala/**/*.scala"

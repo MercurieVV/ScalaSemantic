@@ -1,4 +1,4 @@
-package com.github.mercurievv.scalasemantic.analysis
+package com.github.mercurievv.scalasemantic.analysis.structure
 
 class NameTokensSuite extends munit.FunSuite:
 

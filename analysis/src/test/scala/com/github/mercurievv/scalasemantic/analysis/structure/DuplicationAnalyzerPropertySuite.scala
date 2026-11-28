@@ -1,4 +1,4 @@
-package com.github.mercurievv.scalasemantic.analysis
+package com.github.mercurievv.scalasemantic.analysis.structure
 
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import org.scalacheck.Gen
@@ -40,13 +40,12 @@ class DuplicationAnalyzerPropertySuite extends munit.ScalaCheckSuite:
   // The largest duplicated block's node count for this fixture. minSize=1 is the most permissive
   // floor, so it surfaces every duplicate — its maximum is the true threshold.
   private val maxBlockSize: Int =
-    DuplicationAnalyzer.analyze(dupIndex, root, minSize = 1).groups.map(_.astNodeCount).max
+    DuplicationAnalyzer.analyze(dupIndex, root, minSize = 1).map(_.astNodeCount).max
 
   property("analyze(minSize).groups.nonEmpty holds iff minSize <= the largest duplicated block"):
     forAll(Gen.chooseNum(1, maxBlockSize * 2)) { m =>
       DuplicationAnalyzer
         .analyze(dupIndex, root, minSize = m)
-        .groups
         .nonEmpty == (m <= maxBlockSize)
     }
 

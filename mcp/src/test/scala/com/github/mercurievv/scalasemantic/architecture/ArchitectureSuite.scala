@@ -5,6 +5,8 @@ import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
 import java.nio.file.{Files, Paths}
+import scala.jdk.CollectionConverters.*
+import scala.util.Using
 import scala.meta.internal.semanticdb.{SymbolInformation, TextDocument}
 
 /** Dogfood ratchet: no architecture metric may get worse than
@@ -284,6 +286,11 @@ class ArchitectureSuite extends munit.FunSuite:
       inAnalyzer.exists(_.endsWith("Analyzer#callGraph.")),
       "Analyzer exposes the call-graph service"
     )
+    assertEquals(
+      inAnalyzer.filter(_.contains("#callGraph")),
+      List("com/github/mercurievv/scalasemantic/analysis/Analyzer#callGraph."),
+      "exactly one callGraph in Analyzer: the service val"
+    )
     val stale = inAnalyzer.filter(sym =>
       serviceNames.exists(n => sym.endsWith(s"#$n().")) || sym.endsWith("#reverseCallGraph.")
     )
@@ -300,3 +307,66 @@ class ArchitectureSuite extends munit.FunSuite:
     assert(inAnalyzer.exists(_.endsWith("Analyzer#plans.")), "Analyzer exposes the plan service")
     val stale = inAnalyzer.filter(sym => serviceNames.exists(n => sym.endsWith(s"#$n().")))
     assertEquals(stale, Nil, "moved, not copied")
+
+  test("structure methods live in StructureService"):
+    val az = analyzer
+    val serviceNames = List(
+      "analyzeDuplications",
+      "structure",
+      "rankedStructureSymbols",
+      "selectedMetrics",
+      "rankStructureMetrics",
+      "metricsOf"
+    )
+    val serviceVals = List("structureResult", "structureBySymbol")
+    val movedObjects = List(
+      "DependencyGraphs",
+      "GraphMetrics",
+      "StructureMetrics",
+      "DuplicationAnalyzer",
+      "NameTokens",
+      "LiteralTokens",
+      "ContractClauses"
+    )
+    val structurePkg = "com/github/mercurievv/scalasemantic/analysis/structure/"
+    val defined = ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}structure/")
+    val missing =
+      serviceNames.filterNot(n => defined.exists(_.endsWith(s"StructureService#$n()."))) ++
+        serviceVals.filterNot(v => defined.exists(_.endsWith(s"StructureService#$v."))) ++
+        movedObjects.filterNot(n =>
+          defined.contains(s"$structurePkg$n.") || defined.contains(s"$structurePkg$n#")
+        )
+    assertEquals(missing, Nil)
+    val inAnalyzer =
+      ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}Analyzer.scala")
+    assert(
+      inAnalyzer.exists(_.endsWith("Analyzer#structure.")),
+      "Analyzer exposes the structure service"
+    )
+    val stale = inAnalyzer.filter(sym =>
+      serviceNames.exists(n => sym.endsWith(s"#$n().")) ||
+        serviceVals.exists(v => sym.endsWith(s"#$v."))
+    )
+    assertEquals(stale, Nil, "moved, not copied")
+    val staleLoose = (movedObjects.map(n => s"$n.scala") ++ List("graph/"))
+      .flatMap(f => ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}$f"))
+    assertEquals(staleLoose, Nil, "one definition each, in analysis.structure")
+
+  test("Task 4 exit check: Analyzer is a thin root over its services"):
+    val analyzerLines = Files.readAllLines(Paths.get(s"${AnalysisPkg}Analyzer.scala")).size
+    assert(analyzerLines <= 150, s"Analyzer.scala has $analyzerLines lines (max 150)")
+    val oversized = Using.resource(Files.walk(Paths.get("analysis/src/main"))): paths =>
+      paths.iterator.asScala
+        .filter(p => p.toString.endsWith(".scala"))
+        .map(p => p.toString -> Files.readAllLines(p).size)
+        .filter((_, n) => n > 600)
+        .toList
+    assertEquals(oversized, Nil, "no analysis file over 600 lines")
+    val ce = analyzer.structure
+      .metricsOf("com/github/mercurievv/scalasemantic/analysis/Analyzer#")
+      .map(_.combined.efferent)
+    assert(ce.exists(_ <= 15), s"Analyzer# efferent coupling $ce (max 15)")
+    assert(
+      !Files.exists(Paths.get(s"${AnalysisPkg}AnalyzerHelpers.scala")),
+      "AnalyzerHelpers.scala is gone"
+    )

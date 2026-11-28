@@ -1,4 +1,4 @@
-package com.github.mercurievv.scalasemantic.analysis
+package com.github.mercurievv.scalasemantic.analysis.structure
 
 import com.github.mercurievv.scalasemantic.model.Clause
 import com.github.mercurievv.scalasemantic.model.Contract

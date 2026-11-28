@@ -1,7 +1,7 @@
 package com.github.mercurievv.scalasemantic.analysis.symbols
 
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
-import com.github.mercurievv.scalasemantic.analysis.NameTokens
+import com.github.mercurievv.scalasemantic.analysis.structure.NameTokens
 import com.github.mercurievv.scalasemantic.analysis.render.TypeRenderer
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.model.InputTypes.*

@@ -1,4 +1,4 @@
-package com.github.mercurievv.scalasemantic.analysis
+package com.github.mercurievv.scalasemantic.analysis.structure
 
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
@@ -49,8 +49,8 @@ class DuplicationAnalyzerSuite extends munit.FunSuite:
     val root = Paths.get(".")
     val result = DuplicationAnalyzer.analyze(index, root, minSize = 10)
 
-    assertEquals(result.groups.size, 1)
-    val group = result.groups.head
+    assertEquals(result.size, 1)
+    val group = result.head
     assertEquals(group.size, 2)
     assert(group.astNodeCount >= 10)
 
@@ -89,8 +89,8 @@ class DuplicationAnalyzerSuite extends munit.FunSuite:
     val root = Paths.get(".")
     val result = DuplicationAnalyzer.analyze(index, root, minSize = 10)
 
-    assertEquals(result.groups.size, 1)
-    val group = result.groups.head
+    assertEquals(result.size, 1)
+    val group = result.head
     assertEquals(group.occurrences.map(_.enclosingMethod), List(None, None))
   }
 
@@ -130,8 +130,8 @@ class DuplicationAnalyzerSuite extends munit.FunSuite:
     val root = Paths.get(".")
     val result = DuplicationAnalyzer.analyze(index, root, minSize = 10)
 
-    assertEquals(result.groups.size, 1)
-    val group = result.groups.head
+    assertEquals(result.size, 1)
+    val group = result.head
     assertEquals(group.occurrences.map(_.enclosingMethod), List(Some("method1"), Some("method2")))
   }
 
@@ -156,11 +156,11 @@ class DuplicationAnalyzerSuite extends munit.FunSuite:
     val index = dupIndex
     val root = Paths.get(".")
     // an absurd floor admits nothing — proves the size guard is real (not mutated to always-true).
-    assert(DuplicationAnalyzer.analyze(index, root, minSize = 10000).groups.isEmpty)
+    assert(DuplicationAnalyzer.analyze(index, root, minSize = 10000).isEmpty)
     // at a floor equal to the largest duplicated block's own node count, that block still qualifies.
-    val n = DuplicationAnalyzer.analyze(index, root, minSize = 10).groups.head.astNodeCount
+    val n = DuplicationAnalyzer.analyze(index, root, minSize = 10).head.astNodeCount
     assert(
-      DuplicationAnalyzer.analyze(index, root, minSize = n).groups.nonEmpty,
+      DuplicationAnalyzer.analyze(index, root, minSize = n).nonEmpty,
       s"a block of exactly $n nodes is included (>=, not >)"
     )
   }
@@ -171,12 +171,11 @@ class DuplicationAnalyzerSuite extends munit.FunSuite:
     assert(
       DuplicationAnalyzer
         .analyze(index, root, minSize = 10, pathFilter = Some("a/"))
-        .groups
         .isEmpty,
       "restricting to a/ leaves only one file, so the cross-file duplicate vanishes"
     )
     assert(
-      DuplicationAnalyzer.analyze(index, root, minSize = 10, pathFilter = Some("")).groups.nonEmpty,
+      DuplicationAnalyzer.analyze(index, root, minSize = 10, pathFilter = Some("")).nonEmpty,
       "an empty filter means no filtering — the duplicate is still found"
     )
   }

@@ -1,15 +1,12 @@
 package com.github.mercurievv.scalasemantic.analysis
 
 import com.github.mercurievv.scalasemantic.analysis.callgraph.CallGraphService
-import com.github.mercurievv.scalasemantic.analysis.graph.StructureMetrics
 import com.github.mercurievv.scalasemantic.analysis.implicits.ImplicitService
 import com.github.mercurievv.scalasemantic.analysis.plans.PlanService
-import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
 import com.github.mercurievv.scalasemantic.analysis.source.SourceService
+import com.github.mercurievv.scalasemantic.analysis.structure.StructureService
 import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolService
-import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.model.InputTypes.*
-import stainless.annotation.pure
 
 import java.net.URI
 
@@ -24,9 +21,9 @@ import java.net.URI
   * Everything it reads is its [[AnalysisContext]]; [[withBuffer]] / [[bufferOnly]] return a new
   * analyzer over a new context, so every query sees the buffer. The tools are grouped into
   * services: [[symbols]] ([[SymbolService]]), [[source]] ([[SourceService]]), [[implicits]]
-  * ([[ImplicitService]]), [[callGraph]] ([[CallGraphService]]) and [[plans]] ([[PlanService]]);
-  * type and signature rendering lives in `render.TypeRenderer`. The methods still here are the
-  * structure and duplication tools.
+  * ([[ImplicitService]]), [[callGraph]] ([[CallGraphService]]), [[plans]] ([[PlanService]]) and
+  * [[structure]] ([[StructureService]]); type and signature rendering lives in
+  * `render.TypeRenderer`. Only the index probes and the buffer overlays stay here.
   */
 final class Analyzer(val ctx: AnalysisContext):
 
@@ -46,6 +43,9 @@ final class Analyzer(val ctx: AnalysisContext):
 
   /** Refactoring plans: rename, batch rename, move to another package and extract method. */
   lazy val plans: PlanService = PlanService(ctx)
+
+  /** Code duplications and the whole-project dependency/structure metrics. */
+  lazy val structure: StructureService = StructureService(ctx)
 
   /** True when no `*.semanticdb` file was found/loaded at all — SemanticDB likely isn't enabled or
     * the project hasn't been compiled yet, as opposed to a query simply matching nothing.
@@ -82,67 +82,3 @@ final class Analyzer(val ctx: AnalysisContext):
     */
   def bufferOnly(fileUri: URI, code: String, docUri: String): Option[Analyzer] =
     ctx.bufferOnly(fileUri, code, docUri).map(Analyzer(_))
-
-  // --- smart-code-duplications ----------------------------------------------
-
-  def analyzeDuplications(
-      root: java.nio.file.Path,
-      minSize: PositiveInt,
-      pathFilter: Option[String] = None
-  ): DuplicationsResult =
-    DuplicationAnalyzer.analyze(index, root, minSize.value, pathFilter)
-
-  // --- structure / dependency metrics ---------------------------------------
-
-  /** Multi-relational dependency metrics for the whole project: per in-project type, the coupling
-    * (Ca/Ce/instability), layer, centrality and cycle membership across the
-    * `extends`/`memberType`/`call`/`implicit` graphs and their combined overlay, plus a module
-    * rollup, the module coupling surface, and the list of dependency cycles. Memoised — the whole
-    * graph is built once per analyzer and shared by [[structure]] and [[metricsOf]].
-    */
-  def structure(): StructureResult = structureResult
-
-  @pure
-  def rankedStructureSymbols(
-      dimension: StructureDimension,
-      sort: StructureSort,
-      limit: PositiveInt,
-      pathFilter: Option[String] = None
-  ): List[(SymbolStructure, DimensionMetrics)] =
-    val keepModule = SymbolQueries.globMatcher(pathFilter.filter(_.nonEmpty))
-    structureResult.symbols
-      .filter(sym => keepModule(sym.module))
-      .map(sym => sym -> selectedMetrics(sym, dimension))
-      .sortBy((_, metrics) => -rankStructureMetrics(metrics, sort))
-      .take(limit.value)
-      .ensuring(res => res.size <= limit.value)
-
-  private lazy val structureResult: StructureResult = StructureMetrics(index).result()
-
-  private lazy val structureBySymbol: Map[String, SymbolStructure] =
-    structureResult.symbols.iterator.map(sym => sym.symbol -> sym).toMap
-
-  @pure
-  private def selectedMetrics(
-      symbol: SymbolStructure,
-      dimension: StructureDimension
-  ): DimensionMetrics =
-    dimension match
-      case StructureDimension.Combined => symbol.combined
-      case other => symbol.perDimension.getOrElse(other.value, symbol.combined)
-
-  @pure
-  private def rankStructureMetrics(metrics: DimensionMetrics, sort: StructureSort): Double =
-    sort match
-      case StructureSort.Afferent    => metrics.afferent.toDouble
-      case StructureSort.Efferent    => metrics.efferent.toDouble
-      case StructureSort.Instability => metrics.instability
-      case StructureSort.Layer       => metrics.layer.toDouble
-      case StructureSort.Centrality  => metrics.centrality
-      case StructureSort.SccSize     => metrics.sccSize.toDouble
-
-  /** The structural metrics for one type symbol, if it is an in-project type node — for badging the
-    * results of other tools (find_symbol, class_hierarchy) with its layer/centrality/cycle status.
-    */
-  @pure
-  def metricsOf(symbol: String): Option[SymbolStructure] = structureBySymbol.get(symbol)

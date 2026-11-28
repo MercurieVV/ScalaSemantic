@@ -14,7 +14,7 @@
 | AnalyzerSuite | 18 | 1 | 4 | 13 | Yes |
 | AnalyzerCoreSuite | 9 | 2 | 0 | 7 | No |
 | AnalyzerToolsSuite | 11 | 2 | 0 | 9 | No |
-| AnalyzerHelpersSuite | 18 | 3 | 0 | 15 | No |
+| SharedHelpersSuite | 18 | 3 | 0 | 15 | No |
 | AnalyzerStructureSuite | 6 | 3 | 0 | 3 | Yes |
 | AnalyzerValueFlowSuite | 2 | 0 | 0 | 2 | No |
 | DuplicationAnalyzerSuite | 8 | 1 | 1 | 6 | No |
@@ -77,7 +77,7 @@ All 5 tests read live SemanticDB facts (`displayName`, `owner`, `ownerChain`, ki
 
 ---
 
-### 5. AnalyzerHelpersSuite (analysis) — Dogfood: NO
+### 5. SharedHelpersSuite (analysis) — Dogfood: NO
 18 tests on utilities: `renderType`, `renderConstant`, `renderMethod`, range predicates, string scanners, hierarchy helpers, linearization.
 
 | Test Name | Classification | Reason |
@@ -163,7 +163,7 @@ All 5 tests read live SemanticDB facts (`displayName`, `owner`, `ownerChain`, ki
 
 ---
 
-### 13. StructureMetricsSuite (analysis/graph) — Dogfood: NO
+### 13. StructureMetricsSuite (analysis/structure) — Dogfood: NO
 17 tests on coupling, instability, strongly-connected components, layers, PageRank, dependency graphs, module rollup.
 
 | Test Name | Classification | Reason |
@@ -222,7 +222,7 @@ All 5 tests read live SemanticDB facts (`displayName`, `owner`, `ownerChain`, ki
 **Not deeply audited; noted as already-converted or representing best practice:**
 
 - **AnalyzerGoldenSuite** — 1 dogfooded golden-snapshot test; output stability for representative symbol.
-- **AnalyzerHelpersPropertySuite** — ScalaCheck properties over `genValidRange`/`genQueryPos`; covers `AnalyzerHelpers` boundary logic generatively.
+- **SharedHelpersPropertySuite** — ScalaCheck properties over `genValidRange`/`genQueryPos`; covers the shared pure helpers' (`SymbolQueries`, `TypeRenderer`, `SourceText`) boundary logic generatively.
 - **ModelsPropertySuite** — ~25 generators (`genPosition` through `genDuplicationsResult`); `roundTrips[A](gen)` covers entire result-model catalog. **Supersedes ModelsSuite's manual round-trip tests.**
 - **GraphMetricsPropertySuite** — `genNodes`/`genGraph`/`genNodeGraph` infrastructure for random digraphs; covers StructureMetricsSuite's pure functions.
 
@@ -242,9 +242,9 @@ All 5 tests read live SemanticDB facts (`displayName`, `owner`, `ownerChain`, ki
 **Files/Lines:** `analysis/src/test/scala/…/AnalyzerToolsSuite.scala` (lines 91, 237)  
 **Reason:** Property: "for any generated set of display names containing query as exact/prefix/substring, results sort exact > prefix > substring, ties broken by length." Currently 2 hardcoded symbol sets; ranking logic is a clean total-order property.
 
-### 4. AnalyzerHelpersSuite — linearize de-duplicates a diamond
-**Files/Lines:** `analysis/src/test/scala/…/AnalyzerHelpersSuite.scala` (line 222)  
-**Reason:** Property: "for any randomly generated class-hierarchy DAG, `linearize` never returns duplicate ancestors." Currently one fixed 4-class diamond; generalizes naturally to arbitrary shapes and pairs with existing `AnalyzerHelpersPropertySuite` infrastructure.
+### 4. SharedHelpersSuite — linearize de-duplicates a diamond
+**Files/Lines:** `analysis/src/test/scala/…/SharedHelpersSuite.scala` (line 222)  
+**Reason:** Property: "for any randomly generated class-hierarchy DAG, `linearize` never returns duplicate ancestors." Currently one fixed 4-class diamond; generalizes naturally to arbitrary shapes and pairs with existing `SharedHelpersPropertySuite` infrastructure.
 
 ### 5. StructureMetricsSuite — GraphMetrics pure functions
 **Files/Lines:** `analysis/src/test/scala/…/StructureMetricsSuite.scala` (lines 16–53, 211–226)  
@@ -271,6 +271,6 @@ All 5 tests read live SemanticDB facts (`displayName`, `owner`, `ownerChain`, ki
 - **Golden-value candidates:** ~11 (snapshot/exact-output tests)
 - **Example-based (keep as-is):** ~120 (scenario-specific, SemanticDB-dogfood dependent, or discretely-branched logic)
 
-**Highest-ROI focus:** ConfigMergeSuite idempotency, ModelsSuite (consolidate into ModelsPropertySuite), AnalyzerToolsSuite ranking, AnalyzerHelpersSuite linearization.
+**Highest-ROI focus:** ConfigMergeSuite idempotency, ModelsSuite (consolidate into ModelsPropertySuite), AnalyzerToolsSuite ranking, SharedHelpersSuite linearization.
 
 **Next step:** Select top 3–4 candidates for pilot conversion, measure test execution time and assertion clarity improvement, then scale pattern to lower-priority candidates.

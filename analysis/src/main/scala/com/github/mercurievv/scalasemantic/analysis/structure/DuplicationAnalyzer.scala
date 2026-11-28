@@ -1,4 +1,4 @@
-package com.github.mercurievv.scalasemantic.analysis
+package com.github.mercurievv.scalasemantic.analysis.structure
 
 import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
 import com.github.mercurievv.scalasemantic.model.*
@@ -41,7 +41,7 @@ object DuplicationAnalyzer:
       pathFilter: Option[String] = None,
       nodeFilter: Tree => Boolean = defaultCandidateNodeFilter,
       enclosingDeclMatcher: Tree => Option[Defn] = defaultEnclosingDeclMatcher
-  ): DuplicationsResult =
+  ): List[DuplicationGroup] =
     val keepUri = SymbolQueries.globMatcher(pathFilter.filter(_.nonEmpty))
 
     // 1. Parse all files in index that match the path filter
@@ -100,8 +100,7 @@ object DuplicationAnalyzer:
     }
 
     // Sort by AST node count descending, then by number of occurrences descending
-    val sortedGroups = groups.sortBy(g => (-g.astNodeCount, -g.size))
-    DuplicationsResult(sortedGroups)
+    groups.sortBy(g => (-g.astNodeCount, -g.size))
 
   /** Extract a display name from an enclosing declaration node.
     *

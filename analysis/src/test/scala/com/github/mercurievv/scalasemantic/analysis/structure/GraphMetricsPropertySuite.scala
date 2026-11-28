@@ -1,4 +1,4 @@
-package com.github.mercurievv.scalasemantic.analysis.graph
+package com.github.mercurievv.scalasemantic.analysis.structure
 
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll

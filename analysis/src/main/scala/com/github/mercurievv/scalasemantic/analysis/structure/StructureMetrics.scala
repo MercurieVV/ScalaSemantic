@@ -1,6 +1,6 @@
-package com.github.mercurievv.scalasemantic.analysis.graph
+package com.github.mercurievv.scalasemantic.analysis.structure
 
-import com.github.mercurievv.scalasemantic.analysis.graph.GraphMetrics.Graph
+import com.github.mercurievv.scalasemantic.analysis.structure.GraphMetrics.Graph
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 

@@ -191,7 +191,7 @@ final class PlanService(val ctx: AnalysisContext):
     val name = methodName.value
     index.document(docUri).map { doc =>
       val locals = TypeRenderer.localsOf(index, doc)
-      val sq = SymbolQueries(index, locals)
+      val localSq = SymbolQueries(index, locals)
       val tr = TypeRenderer(index, locals)
       def inSelection(r: s.Range): Boolean =
         range.contains(r.startLine, r.startCharacter, r.endLine, r.endCharacter)
@@ -215,7 +215,7 @@ final class PlanService(val ctx: AnalysisContext):
         .sortBy(o => o.range.map(r => (r.startLine, r.startCharacter)).getOrElse((0, 0)))
         .map(_.symbol)
         .distinct
-        .map(sym => ExtractBinding(sq.localName(sym), tr.localTypeText(sym)))
+        .map(sym => ExtractBinding(localSq.localName(sym), tr.localTypeText(sym)))
 
       // Returns: locals DEFINED inside the selection that are still READ after it.
       val readAfter = occ.iterator
@@ -229,14 +229,14 @@ final class PlanService(val ctx: AnalysisContext):
         .sortBy(o => o.range.map(r => (r.startLine, r.startCharacter)).getOrElse((0, 0)))
         .map(_.symbol)
         .distinct
-        .map(sym => ExtractBinding(sq.localName(sym), tr.localTypeText(sym)))
+        .map(sym => ExtractBinding(localSq.localName(sym), tr.localTypeText(sym)))
 
       // The method the selection sits in: nearest preceding method definition in the file.
       val enclosing = occ
         .filter(o => o.role == s.SymbolOccurrence.Role.DEFINITION && index.isMethod(o.symbol))
         .filter(o => o.range.exists(r => range.start.atOrAfter(r.startLine, r.startCharacter)))
         .maxByOption(o => o.range.map(r => (r.startLine, r.startCharacter)).getOrElse((0, 0)))
-        .map(o => sq.symbolRef(o.symbol))
+        .map(o => localSq.symbolRef(o.symbol))
 
       val returnType = returns match
         case Nil      => "Unit"

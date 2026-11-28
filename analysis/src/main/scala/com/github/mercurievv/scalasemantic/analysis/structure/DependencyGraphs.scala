@@ -1,6 +1,7 @@
-package com.github.mercurievv.scalasemantic.analysis.graph
+package com.github.mercurievv.scalasemantic.analysis.structure
 
-import com.github.mercurievv.scalasemantic.analysis.graph.GraphMetrics.Graph
+import com.github.mercurievv.scalasemantic.analysis.render.TypeRenderer
+import com.github.mercurievv.scalasemantic.analysis.structure.GraphMetrics.Graph
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
 import scala.meta.internal.semanticdb as s
@@ -13,6 +14,9 @@ import scala.meta.internal.semanticdb as s
   * architecture. One graph per edge dimension, plus a combined overlay.
   */
 final class DependencyGraphs(index: SemanticIndex):
+
+  /** Scope, value-type and implicit-flag reads shared with the signature renderer. */
+  private val types = TypeRenderer(index)
 
   /** Types defined in this project (have a DEFINITION occurrence and a structural type signature).
     *
@@ -112,7 +116,7 @@ final class DependencyGraphs(index: SemanticIndex):
   private def implicitObservations: List[(String, String)] =
     for
       si <- index.symbols.values.toList
-      if isImplicit(si)
+      if types.isImplicit(si)
       owner = if nodes.contains(si.symbol) then si.symbol else index.owner(si.symbol)
       if nodes.contains(owner)
       t <- implicitDependencyTypes(si)
@@ -151,7 +155,7 @@ final class DependencyGraphs(index: SemanticIndex):
     index
       .info(symbol)
       .flatMap(_.signature match
-        case c: s.ClassSignature => Some(scopeInfos(c.declarations).map(_.symbol).toList)
+        case c: s.ClassSignature => Some(types.scopeInfos(c.declarations).map(_.symbol).toList)
         case _                   => None)
       .getOrElse(Nil)
 
@@ -163,7 +167,9 @@ final class DependencyGraphs(index: SemanticIndex):
       case v: s.ValueSignature  => typeRefs(v.tpe)
       case m: s.MethodSignature =>
         typeRefs(m.returnType) ++
-          m.parameterLists.flatMap(pl => scopeInfos(Some(pl))).flatMap(p => typeRefs(valueType(p)))
+          m.parameterLists
+            .flatMap(pl => types.scopeInfos(Some(pl)))
+            .flatMap(p => typeRefs(types.valueType(p)))
       case _ => Set.empty
 
   private def typeDefinitionRefs(sig: s.Signature): Set[String] =
@@ -171,7 +177,7 @@ final class DependencyGraphs(index: SemanticIndex):
       case t: s.TypeSignature =>
         typeRefs(t.lowerBound) ++ typeRefs(t.upperBound) ++
           t.typeParameters.toList
-            .flatMap(tp => scopeInfos(Some(tp)))
+            .flatMap(tp => types.scopeInfos(Some(tp)))
             .flatMap(p => typeDefinitionRefs(p.signature))
       case _ => Set.empty
 
@@ -208,9 +214,9 @@ final class DependencyGraphs(index: SemanticIndex):
     si.signature match
       case m: s.MethodSignature =>
         m.parameterLists.toList
-          .flatMap(pl => scopeInfos(Some(pl)))
-          .filter(isImplicit)
-          .flatMap(p => typeRefs(valueType(p)))
+          .flatMap(pl => types.scopeInfos(Some(pl)))
+          .filter(types.isImplicit)
+          .flatMap(p => typeRefs(types.valueType(p)))
           .toSet
       case _ => Set.empty
 
@@ -237,20 +243,6 @@ final class DependencyGraphs(index: SemanticIndex):
       case s.TypeRef(_, sym, _) => Some(sym)
       case s.SingleType(_, sym) => Some(sym)
       case _                    => None
-
-  private def scopeInfos(scope: Option[s.Scope]): Seq[s.SymbolInformation] =
-    scope.toSeq.flatMap { sc =>
-      if sc.hardlinks.nonEmpty then sc.hardlinks else sc.symlinks.flatMap(index.info)
-    }
-
-  private def valueType(info: s.SymbolInformation): s.Type =
-    info.signature match
-      case v: s.ValueSignature  => v.tpe
-      case m: s.MethodSignature => m.returnType
-      case _                    => s.Type.Empty
-
-  private def isImplicit(info: s.SymbolInformation): Boolean =
-    (info.properties & s.SymbolInformation.Property.IMPLICIT.value) != 0
 
   private def definitionUri(symbol: String): Option[String] =
     index.occurrences.collectFirst:

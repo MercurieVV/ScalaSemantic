@@ -17,7 +17,7 @@ import scala.meta.internal.semanticdb as s
   * as `Int`. A small in-memory index covers the few helpers that read symbol info. Registered in
   * stryker4s.conf so the printer/range/glob mutants are killed.
   */
-class AnalyzerHelpersSuite extends munit.FunSuite:
+class SharedHelpersSuite extends munit.FunSuite:
 
   private val emptyIndex = SemanticIndex.fromRoots(Nil)
   private val h = ImplicitQueries(emptyIndex)
@@ -31,7 +31,7 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
 
   // renderType (every constructor shape, arbitrary nesting), renderConstant (every constant
   // kind, arbitrary values), and renderMethod (type params/implicit lists/separators, arbitrary
-  // names and arities) are now covered as properties in AnalyzerHelpersPropertySuite — the fixed
+  // names and arities) are now covered as properties in SharedHelpersPropertySuite — the fixed
   // examples that used to live here enumerated exactly the constructor shapes those properties
   // now generate generatively.
 
@@ -46,10 +46,10 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
     assert(!q.rangeContains(r, 4, 0), "a later line is excluded")
 
   // rangeSpan's line-dominant formula and non-negativity are now covered as properties in
-  // AnalyzerHelpersPropertySuite over any well-formed range.
+  // SharedHelpersPropertySuite over any well-formed range.
 
   // Kept as concrete examples (rather than folded into the general alreadyAscribed property in
-  // AnalyzerHelpersPropertySuite): these exercise realistic Scala syntax shapes (a param list, a
+  // SharedHelpersPropertySuite): these exercise realistic Scala syntax shapes (a param list, a
   // type-param list) that a synthetic bracket/colon/equals generator wouldn't reliably produce.
   test("alreadyAscribed finds a top-level colon before the body's ="):
     assert(SourceText.alreadyAscribed("val x: Int = 1", 4), "explicit ascription")
@@ -282,7 +282,7 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
   // --- implicitsProducing ---------------------------------------------------
   //
   // isGivenDefinition's implicit-bit-AND-kind law is now covered as a property in
-  // AnalyzerHelpersPropertySuite, over every SymbolInformation.Kind.
+  // SharedHelpersPropertySuite, over every SymbolInformation.Kind.
 
   test("implicitsProducing returns only givens whose produced type matches"):
     val IMPL = s.SymbolInformation.Property.IMPLICIT.value

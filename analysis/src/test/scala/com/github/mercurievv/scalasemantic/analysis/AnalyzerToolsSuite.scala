@@ -410,11 +410,11 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     )
     val occs = Seq(occ("s/A#", DEF, 0, 0, 0, 1), occ("s/B#", DEF, 1, 0, 1, 1))
     val az = Analyzer(AnalysisContext(index(doc("s/lib.scala", symbols, occs))))
-    val byAfferent = az
+    val byAfferent = az.structure
       .rankedStructureSymbols(StructureDimension.Combined, StructureSort.Afferent, lim(1))
       .map((sym, _) => sym.displayName)
     assertEquals(byAfferent, List("A"), "A (depended on) ranks highest by afferent, limit 1")
-    val byEfferent = az
+    val byEfferent = az.structure
       .rankedStructureSymbols(StructureDimension.Combined, StructureSort.Efferent, lim(1))
       .map((sym, _) => sym.displayName)
     assertEquals(byEfferent, List("B"), "B (depends on A) ranks highest by efferent")
@@ -638,12 +638,12 @@ class AnalyzerToolsSuite extends munit.FunSuite:
         )
       )
     )
-    val all = az
+    val all = az.structure
       .rankedStructureSymbols(StructureDimension.Combined, StructureSort.Afferent, lim(10))
       .map((sym, _) => sym.module)
       .toSet
     assertEquals(all, Set("core", "app"), "no filter keeps both modules")
-    val coreOnly = az
+    val coreOnly = az.structure
       .rankedStructureSymbols(
         StructureDimension.Combined,
         StructureSort.Afferent,
