@@ -56,11 +56,14 @@ class RangeRenderingSuite extends munit.FunSuite:
     assertEquals(rr.view.source, PackageLine)
 
   test("a range past the end of the file is clamped to the file"):
-    val rr = RangeRendering
-      .render(az, root, uriOf(RangeSelectorUri), lines(0, 100000), opts(SourceFormat.Plain))
+    val uri = uriOf(RangeSelectorUri)
+    val total = Files.readString(root.resolve(RangeSelectorUri)).nn.split("\n", -1).length
+    def plain(end: Int) = RangeRendering
+      .render(az, root, uri, lines(0, end), opts(SourceFormat.Plain))
       .getOrElse(fail("no rendering"))
-    assertEquals(rr.endLine, 100000)
-    assert(rr.view.source.linesIterator.size > 1, rr.view.source)
+    val past = plain(100000)
+    assertEquals(past.endLine, total)
+    assertEquals(past.view, plain(total).view)
 
   test("a missing file renders nothing"):
     assertEquals(
@@ -90,6 +93,7 @@ class RangeRenderingSuite extends munit.FunSuite:
       |
       |class Widget:
       |  def area(w: Int): Int = w * 2
+      |  val sizes = List(1, 2).map(_ * 2)
       |""".stripMargin
 
   test("unindexed file renders via PC with pcFallback = true"):
@@ -98,12 +102,14 @@ class RangeRenderingSuite extends munit.FunSuite:
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(tmp)) { backend =>
       val pcAz = Analyzer(AnalysisContext(SemanticIndex(Vector.empty), Some(backend)))
       val rr = RangeRendering
-        .render(pcAz, tmp, uriOf(WidgetUri), lines(0, 4), opts(SourceFormat.Compilable))
+        .render(pcAz, tmp, uriOf(WidgetUri), lines(0, 5), opts(SourceFormat.Compilable))
         .getOrElse(fail("no rendering"))
       assertEquals(rr.pcFallback, true)
       assert(rr.view.source.contains("def area(w: Int): Int"), rr.view.source)
+      // the PC really annotated the file: `sizes` carries an inferred type and type args
+      assert(rr.view.annotationCount > 0, rr.view.source)
       val enriched = RangeRendering
-        .renderEnriched(pcAz, tmp, uriOf(WidgetUri), lines(0, 4), opts(SourceFormat.Annotated))
+        .renderEnriched(pcAz, tmp, uriOf(WidgetUri), lines(0, 5), opts(SourceFormat.Annotated))
         .getOrElse(fail("no enriched rendering"))
       assertEquals(enriched.pcFallback, true)
     }
@@ -113,7 +119,7 @@ class RangeRenderingSuite extends munit.FunSuite:
     val _ = Files.writeString(tmp.resolve(WidgetUri), WidgetSource)
     val bare = Analyzer(AnalysisContext(SemanticIndex(Vector.empty)))
     assertEquals(
-      RangeRendering.render(bare, tmp, uriOf(WidgetUri), lines(0, 4), opts(SourceFormat.Plain)),
+      RangeRendering.render(bare, tmp, uriOf(WidgetUri), lines(0, 5), opts(SourceFormat.Plain)),
       None
     )
 

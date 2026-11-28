@@ -8,7 +8,7 @@ import com.github.mercurievv.scalasemantic.model.InputTypes.SourceRange
 import com.github.mercurievv.scalasemantic.model.RenderedFile
 import com.github.mercurievv.scalasemantic.model.RenderedRange
 import com.github.mercurievv.scalasemantic.model.SourceAnnotation
-import com.github.mercurievv.scalasemantic.model.SourceViewResult
+import com.github.mercurievv.scalasemantic.model.RenderedView
 import com.github.mercurievv.scalasemantic.model.ViewOptions
 
 import java.nio.charset.StandardCharsets
@@ -83,7 +83,7 @@ object RangeRendering:
           lineOffset = start,
           sentinel = opts.sentinel
         )
-        RenderedRange(view, range.startLine, range.endLine, a.pcFallback)
+        RenderedRange(view, range.startLine, endExclusive, a.pcFallback)
       }
     }
 
@@ -112,14 +112,14 @@ object RangeRendering:
             val spliced = InlineEnrich.spliceLine(line, byLine.getOrElse(i, Nil))
             f"$ln%5d  $spliced"
         }
-        val view = SourceViewResult(
+        val view = RenderedView(
           uri.value,
           "enriched",
           byLine.valuesIterator.map(_.size).sum,
           EnrichedLegend,
           renderedLines.mkString("\n")
         )
-        RenderedRange(view, range.startLine, range.endLine, pcFallback)
+        RenderedRange(view, range.startLine, endExclusive, pcFallback)
       }
     }
 
@@ -168,11 +168,10 @@ object RangeRendering:
     az.source.sourceAnnotations(uri, lines, detail) match
       case Some(anns) => Some((az, false, anns))
       case None       =>
-        val file = root.resolve(uri.value)
-        if !Files.isRegularFile(file) then None
-        else
-          az.bufferOnly(file.toUri, rawText, uri.value)
-            .flatMap(pc => pc.source.sourceAnnotations(uri, lines, detail).map((pc, true, _)))
+        SourceContext
+          .pcFallback(az.ctx, root, uri, Some(rawText))
+          .map(Analyzer(_))
+          .flatMap(pc => pc.source.sourceAnnotations(uri, lines, detail).map((pc, true, _)))
 
   /** True when a buffer offered to `annotated_source`'s write mode is a rendered VIEW rather than a
     * writable buffer: it still carries `⟹` notes, or the read-only line-number gutter. Neither is

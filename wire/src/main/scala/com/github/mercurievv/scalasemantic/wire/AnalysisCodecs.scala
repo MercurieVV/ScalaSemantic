@@ -21,7 +21,7 @@ import com.github.mercurievv.scalasemantic.model.Reference
 import com.github.mercurievv.scalasemantic.model.ReferenceResult
 import com.github.mercurievv.scalasemantic.model.RenderedFile
 import com.github.mercurievv.scalasemantic.model.RenderedRange
-import com.github.mercurievv.scalasemantic.model.SourceViewResult
+import com.github.mercurievv.scalasemantic.model.RenderedView
 import io.circe.Encoder
 import sttp.tapir.Schema
 
@@ -88,7 +88,7 @@ object AnalysisCodecs:
     Encoder.AsObject.derived[api.SourceViewResult].mapJsonObject(_.filter((_, v) => !v.isNull))
 
   private def sourceViewOut(
-      v: SourceViewResult,
+      v: RenderedView,
       pcFallback: Boolean,
       sha256: Option[String],
       stale: Option[Boolean]

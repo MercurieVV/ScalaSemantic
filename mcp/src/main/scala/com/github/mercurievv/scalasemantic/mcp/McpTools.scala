@@ -170,9 +170,7 @@ private[mcp] object McpToolsSupport:
       root: java.nio.file.Path,
       uri: DocumentUri
   ): Option[Analyzer] =
-    val file = root.resolve(uri.value)
-    if !java.nio.file.Files.isRegularFile(file) then None
-    else SourceContext.readFileText(file).flatMap(src => az.bufferOnly(file.toUri, src, uri.value))
+    SourceContext.pcFallback(az.ctx, root, uri, None).map(Analyzer(_))
 
   /** The analyzer that can answer about `uri`: the compiled index when it holds the document,
     * otherwise a PC-only typecheck of the on-disk text (file must exist AND a PC backend must be
@@ -1632,9 +1630,7 @@ private[mcp] object McpToolsGroupD:
             .filter(keep)
             .iterator
             .flatMap { uri =>
-              val text =
-                try Some(java.nio.file.Files.readString(root.resolve(uri)))
-                catch case _: java.io.IOException => None
+              val text = SourceContext.readFileText(root.resolve(uri))
               text.toList.flatMap { content =>
                 content
                   .split("\n", -1)

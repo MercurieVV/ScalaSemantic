@@ -1,5 +1,7 @@
 package com.github.mercurievv.scalasemantic.analysis.source
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
+import com.github.mercurievv.scalasemantic.model.InputTypes.DocumentUri
 import com.github.mercurievv.scalasemantic.model.InputTypes.SourceFormat
 import com.github.mercurievv.scalasemantic.model.Location
 import com.github.mercurievv.scalasemantic.model.UsageHit
@@ -91,6 +93,22 @@ object SourceContext:
   def readFileText(file: Path): Option[String] =
     try Some(Files.readString(file).nn)
     catch case _: java.io.IOException => None
+
+  /** The PC-fallback rule for a file the compiled index does not hold: a presentation-compiler-only
+    * context over `text` (the file's on-disk contents when `None`) of the file at `uri`. The file
+    * must exist on disk (the PC needs a resolvable path); `None` when it does not, when it cannot
+    * be read, or without a PC backend. The single place that decides how such a file is
+    * typechecked.
+    */
+  def pcFallback(
+      ctx: AnalysisContext,
+      root: Path,
+      uri: DocumentUri,
+      text: Option[String]
+  ): Option[AnalysisContext] =
+    val file = root.resolve(uri.value)
+    if !Files.isRegularFile(file) then None
+    else text.orElse(readFileText(file)).flatMap(src => ctx.bufferOnly(file.toUri, src, uri.value))
 
   /** Best-effort read of `file`'s bytes — `None` when it cannot be read. */
   def readFileBytes(file: Path): Option[Array[Byte]] =

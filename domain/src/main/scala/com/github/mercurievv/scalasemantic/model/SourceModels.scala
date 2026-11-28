@@ -21,7 +21,7 @@ final case class ViewOptions(
   * `plain`, `diff` or `enriched`), how many compiler notes it carries and the `legend` telling a
   * reader how to read it.
   */
-final case class SourceViewResult(
+final case class RenderedView(
     uri: String,
     format: String,
     annotationCount: Int,
@@ -34,15 +34,15 @@ final case class SourceViewResult(
   * does not hold it.
   */
 sealed trait RenderedSource:
-  def view: SourceViewResult
+  def view: RenderedView
   def pcFallback: Boolean
 
-/** Lines `[startLine, endLine)` (0-based, as requested) of a file rendered as `view`. `pcFallback`
-  * marks a rendering derived from a presentation-compiler typecheck of the on-disk file because the
-  * compiled index does not hold it.
+/** Lines `[startLine, endLine)` (0-based; `endLine` clamped to the file's line count) of a file
+  * rendered as `view`. `pcFallback` marks a rendering derived from a presentation-compiler
+  * typecheck of the on-disk file because the compiled index does not hold it.
   */
 final case class RenderedRange(
-    view: SourceViewResult,
+    view: RenderedView,
     startLine: Int,
     endLine: Int,
     pcFallback: Boolean
@@ -53,7 +53,7 @@ final case class RenderedRange(
   * bytes (`None` when the index records no digest, or under a PC fallback) and `pcFallback`.
   */
 final case class RenderedFile(
-    view: SourceViewResult,
+    view: RenderedView,
     sha256: String,
     stale: Option[Boolean],
     pcFallback: Boolean

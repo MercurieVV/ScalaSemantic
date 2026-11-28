@@ -2,12 +2,12 @@ package com.github.mercurievv.scalasemantic.analysis.source
 
 import com.github.mercurievv.scalasemantic.model.InputTypes.SourceFormat
 import com.github.mercurievv.scalasemantic.model.SourceAnnotation
-import com.github.mercurievv.scalasemantic.model.SourceViewResult
+import com.github.mercurievv.scalasemantic.model.RenderedView
 
 /** Shared rendering for any tool that returns a WHOLE source file enriched with positioned
   * [[SourceAnnotation]]s. Tools differ only in how they COMPUTE the annotations; the
   * format/gutter/legend handling and the result envelope live here so they are written once. A new
-  * source-returning tool calls [[result]] and encodes the [[SourceViewResult]] it returns.
+  * source-returning tool calls [[result]] and encodes the [[RenderedView]] it returns.
   */
 object SourceView:
 
@@ -24,7 +24,7 @@ object SourceView:
       symbols: List[(String, String)] = Nil,
       lineOffset: Int = 0,
       sentinel: Boolean = false
-  ): SourceViewResult =
+  ): RenderedView =
     val legendBlock =
       if symbols.isEmpty then ""
       else symbols.map((n, fqn) => s"//   $n → $fqn").mkString("\n// symbols:\n", "\n", "")
@@ -33,15 +33,8 @@ object SourceView:
         renderDiff(uri, rawLines, displayLines, anns, symbols, lineOffset, sentinel)
       case _ =>
         render(displayLines, anns, format, annotationsOnly, lineOffset, sentinel) + legendBlock
-    SourceViewResult(uri, format.value, anns.size, legend(format, sentinel), rendered)
+    RenderedView(uri, format.value, anns.size, legend(format, sentinel), rendered)
 
-  /** A unified diff from the source as written (`-`) to the enriched compilable view (`+`): every
-    * inline `// ⟹` note and every exploded wildcard/`given` import appears as an added line, so any
-    * diff viewer colours the compiler's insertions green and the shadowed originals red. The two
-    * sides are line-for-line aligned by construction (each enriched line derives from one raw line;
-    * import-explosion keeps the line count), with the `symbols` legend appended as further
-    * additions — so no diff algorithm is needed, only hunking with 3 lines of context.
-    */
   /** Intraline diff of two versions of the same source line: common prefix/suffix are printed once,
     * only the differing middle span is marked (`[-old-]` / `{+new+}`), git word-diff style. Avoids
     * duplicating the whole line for a change as small as one appended annotation.
@@ -62,6 +55,13 @@ object SourceView:
       else s"{+$newMid+}"
     s"$prefix$oldPart$newPart$suffix"
 
+  /** A unified diff from the source as written (`-`) to the enriched compilable view (`+`): every
+    * inline `// ⟹` note and every exploded wildcard/`given` import appears as an added line, so any
+    * diff viewer colours the compiler's insertions green and the shadowed originals red. The two
+    * sides are line-for-line aligned by construction (each enriched line derives from one raw line;
+    * import-explosion keeps the line count), with the `symbols` legend appended as further
+    * additions — so no diff algorithm is needed, only hunking with 3 lines of context.
+    */
   private def renderDiff(
       uri: String,
       rawLines: IndexedSeq[String],
