@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.analysis
 
+import com.github.mercurievv.scalasemantic.analysis.implicits.ImplicitQueries
 import com.github.mercurievv.scalasemantic.analysis.render.TypeRenderer
 import com.github.mercurievv.scalasemantic.analysis.source.SourceText
 import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
@@ -12,9 +13,9 @@ import org.scalacheck.Prop.forAll
 import scala.meta.internal.semanticdb as s
 import scala.util.Try
 
-/** Property-based tests for the pure helper methods in [[AnalyzerHelpers]] that are stateless or
-  * only depend on the empty index. These are fast, filter-safe, and cover behaviours that the
-  * example-based [[AnalyzerHelpersSuite]] expresses as a fixed list of concrete inputs.
+/** Property-based tests for the pure helper methods in [[implicits.ImplicitQueries]] that are
+  * stateless or only depend on the empty index. These are fast, filter-safe, and cover behaviours
+  * that the example-based [[AnalyzerHelpersSuite]] expresses as a fixed list of concrete inputs.
   *
   * Properties covered:
   *   - **rangeContains**: the inclusive-start/exclusive-end containment contract expressed as
@@ -42,7 +43,7 @@ import scala.util.Try
   */
 class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
 
-  private val h = AnalyzerHelpers(SemanticIndex.fromRoots(Nil))
+  private val h = ImplicitQueries(SemanticIndex.fromRoots(Nil))
   private val q = SymbolQueries(SemanticIndex.fromRoots(Nil))
   private val tr = TypeRenderer(SemanticIndex.fromRoots(Nil))
   private val IMPLICIT_BIT = s.SymbolInformation.Property.IMPLICIT.value

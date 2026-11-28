@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.analysis
 
+import com.github.mercurievv.scalasemantic.analysis.implicits.ImplicitQueries
 import com.github.mercurievv.scalasemantic.analysis.render.TypeRenderer
 import com.github.mercurievv.scalasemantic.analysis.source.SourceText
 import com.github.mercurievv.scalasemantic.analysis.source.SyntheticAnnotations
@@ -9,7 +10,7 @@ import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
 import scala.meta.internal.semanticdb as s
 
-/** Unit tests for the stateless rendering/lookup/annotation helpers ([[AnalyzerHelpers]],
+/** Unit tests for the stateless rendering/lookup/annotation helpers ([[implicits.ImplicitQueries]],
   * [[symbols.SymbolQueries]], [[source.SyntheticAnnotations]], [[source.SourceText]]). Most are
   * pure functions of hand-built SemanticDB protobufs (no on-disk index needed); `displayName` falls
   * back to a global symbol's last descriptor name, so fabricated symbols like `scala/Int#` render
@@ -19,7 +20,7 @@ import scala.meta.internal.semanticdb as s
 class AnalyzerHelpersSuite extends munit.FunSuite:
 
   private val emptyIndex = SemanticIndex.fromRoots(Nil)
-  private val h = AnalyzerHelpers(emptyIndex)
+  private val h = ImplicitQueries(emptyIndex)
   private val sa = SyntheticAnnotations(emptyIndex)
   private val q = SymbolQueries(emptyIndex)
   private val tr = TypeRenderer(emptyIndex)
@@ -299,7 +300,7 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
       s.ClassSignature(None, List(ref("g/T#")), s.Type.Empty, None)
     )
     val tpe = sigInfo("g/T#", s.SymbolInformation.Kind.TRAIT, "T")
-    val gh = AnalyzerHelpers(
+    val gh = ImplicitQueries(
       new SemanticIndex(
         Vector(s.TextDocument(uri = "g.scala", symbols = Vector(inst, plain, tpe)))
       )
@@ -322,7 +323,7 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
       s.ClassSignature(None, List(ref("gw/Show#"), ref("java/lang/Object#")), s.Type.Empty, None)
     )
     val show = sigInfo("gw/Show#", s.SymbolInformation.Kind.TRAIT, "Show")
-    val wh = AnalyzerHelpers(
+    val wh = ImplicitQueries(
       new SemanticIndex(
         Vector(s.TextDocument(uri = "gw.scala", symbols = Vector(givenDef, selfClass, show)))
       )

@@ -1,4 +1,4 @@
-package com.github.mercurievv.scalasemantic.analysis
+package com.github.mercurievv.scalasemantic.analysis.implicits
 
 import com.github.mercurievv.scalasemantic.analysis.render.TypeRenderer
 import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
@@ -6,12 +6,12 @@ import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
 import scala.meta.internal.semanticdb as s
 
-/** Stateless implicit-resolution primitives over a [[SemanticIndex]], still awaiting their service:
-  * which givens produce a type, the type an implicit provides, and its implicit dependencies.
-  * Symbol lookups live in [[symbols.SymbolQueries]] and rendering in [[render.TypeRenderer]]; this
-  * delegates to both.
+/** Stateless implicit-resolution primitives over a [[SemanticIndex]], composed by
+  * [[ImplicitService]]: which givens produce a type, the type an implicit provides, and its
+  * implicit dependencies. Symbol lookups live in [[symbols.SymbolQueries]] and rendering in
+  * [[render.TypeRenderer]]; this delegates to both.
   */
-private[analysis] final class AnalyzerHelpers(
+private[analysis] final class ImplicitQueries(
     index: SemanticIndex,
     locals: Map[String, s.SymbolInformation] = Map.empty
 ):
@@ -21,8 +21,6 @@ private[analysis] final class AnalyzerHelpers(
 
   /** Symbol lookups and projections over the same index and locals. */
   private val sq = SymbolQueries(index, locals)
-
-  // --- implicits ------------------------------------------------------------
 
   /** Given/implicit *definitions* (a given object or def/val) whose produced type's head is
     * `typeSymbol`. Excludes implicit parameters and the synthetic self-class a `given ... with`

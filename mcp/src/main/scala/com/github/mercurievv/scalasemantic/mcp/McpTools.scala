@@ -1659,7 +1659,7 @@ private[mcp] object McpToolsGroupB:
             "resolution that text search cannot do. `chosen` is set when exactly one candidate applies."
         ) { a =>
           val typeSymbol = validatedArg(TypeSymbol.from(a.`type`))
-          val r = az.resolveImplicits(typeSymbol)
+          val r = az.implicits.resolveImplicits(typeSymbol)
           ResolveImplicitsResult(
             `type` = typeSymbol.value,
             chosen = r.chosen.map(_.symbol),
@@ -1674,7 +1674,7 @@ private[mcp] object McpToolsGroupB:
             "follows implicit resolution across givens, step by step."
         ) { a =>
           val typeSymbol = validatedArg(TypeSymbol.from(a.`type`))
-          val chain = az.traceImplicitChain(typeSymbol, a.appliedType.filter(_.nonEmpty))
+          val chain = az.implicits.traceImplicitChain(typeSymbol, a.appliedType.filter(_.nonEmpty))
           ImplicitChainResult(
             `type` = typeSymbol.value,
             appliedType = a.appliedType,

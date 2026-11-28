@@ -227,7 +227,10 @@ class ArchitectureSuite extends munit.FunSuite:
     val allNames = serviceNames ++ annotationNames ++ textNames ++ List("fullAnnotations")
     val stale = List("Analyzer.scala", "AnalyzerHelpers.scala")
       .flatMap(f => ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}$f"))
-      .filter(sym => allNames.exists(n => sym.endsWith(s"#$n().") || sym.endsWith(s".$n().")))
+      .filter(sym =>
+        allNames.exists(n => sym.endsWith(s"#$n().") || sym.endsWith(s".$n().")) ||
+          List("outlineKinds", "annotatedDefKinds").exists(v => sym.endsWith(s"#$v."))
+      )
     assertEquals(stale, Nil, "moved, not copied")
     val staleLoose = (looseObjects.map(n => s"$n.scala") ++ List("render/"))
       .flatMap(f => ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}$f"))
@@ -235,3 +238,33 @@ class ArchitectureSuite extends munit.FunSuite:
         looseObjects.exists(n => sym.endsWith(s"/$n.")) || sym.endsWith("MaxSignatureLines.")
       )
     assertEquals(staleLoose, Nil, "one definition each, in analysis.source")
+
+  test("implicits methods live in ImplicitService and ImplicitQueries"):
+    val az = analyzer
+    val serviceNames = List("resolveImplicits", "traceImplicitChain", "resolveImplicitTree")
+    val queryNames = List(
+      "implicitsProducing",
+      "isGivenDefinition",
+      "producedType",
+      "unwrapSelfClass",
+      "notObject",
+      "implicitDependencyHeads",
+      "implicitDependencyTypes"
+    )
+    val defined = ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}implicits/")
+    val missing =
+      serviceNames.filterNot(n => defined.exists(_.endsWith(s"ImplicitService#$n()."))) ++
+        queryNames.filterNot(n => defined.exists(_.endsWith(s"ImplicitQueries#$n()."))) ++
+        List("ImplicitService#TypePattern#").filterNot(n => defined.exists(_.endsWith(n)))
+    assertEquals(missing, Nil)
+    assert(
+      ArchitectureRules
+        .symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}Analyzer.scala")
+        .exists(_.endsWith("Analyzer#implicits.")),
+      "Analyzer exposes the implicits service"
+    )
+    val allNames = serviceNames ++ queryNames
+    val stale = List("Analyzer.scala", "AnalyzerHelpers.scala")
+      .flatMap(f => ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}$f"))
+      .filter(sym => allNames.exists(n => sym.endsWith(s"#$n().")) || sym.endsWith("#TypePattern#"))
+    assertEquals(stale, Nil, "moved, not copied")

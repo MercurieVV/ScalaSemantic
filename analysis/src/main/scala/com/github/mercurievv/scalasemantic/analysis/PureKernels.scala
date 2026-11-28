@@ -11,9 +11,9 @@ import stainless.lang.*
   * https://github.com/epfl-lara/stainless/releases/tag/v0.9.9.3) over THIS file directly — there is
   * no separate mirror. The functions here are the exact code that runs in production; their
   * `require`/`ensuring` contracts are formally discharged rather than re-stated on a copy that
-  * could drift. The collection-bearing callers ([[graph.GraphMetrics]], [[AnalyzerHelpers]]) can't
-  * be extracted by the standalone tool (it doesn't model `.iterator`/`.view`/`.groupBy`), so the
-  * verifiable logic is pulled down to here and the callers delegate.
+  * could drift. The collection-bearing callers ([[graph.GraphMetrics]], [[symbols.SymbolQueries]])
+  * can't be extracted by the standalone tool (it doesn't model `.iterator`/`.view`/`.groupBy`), so
+  * the verifiable logic is pulled down to here and the callers delegate.
   *
   * Verified members: [[instability]], [[pageRankBase]], [[rangeContains]], [[rangeSpan]],
   * [[nextLevel]] (the `rangeSpan` nonlinear multiplication-overflow VC times out under the bundled

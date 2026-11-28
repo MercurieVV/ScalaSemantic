@@ -102,7 +102,7 @@ final class SourceService(val ctx: AnalysisContext):
     * On a large file the full outline is the wrong answer twice over: it costs tokens the caller
     * did not ask for, and it buries the two or three declarations the edit is about. `query`
     * matches display names case-insensitively by substring — deliberately the same rule
-    * [[findSymbol]] uses, so a name that resolves there behaves the same here.
+    * [[symbols.SymbolService.findSymbol]] uses, so a name resolving there behaves the same here.
     *
     * With `includeParents` the enclosing scopes of a match are kept as context (`TaskArrows ->
     * ResumeTaskArrows`), which is what makes the result readable as a location rather than a bare
@@ -194,12 +194,12 @@ final class SourceService(val ctx: AnalysisContext):
 
   /** The enclosing definition around a source position: the innermost method/class/val whose body
     * spans `position` — for `source_around_position`. Two paths, tried in order:
-    *   1. the symbol directly under the cursor (`typeAtPosition`), when ITS OWN definition range
-    *      (from `symbolDefinitionRange`) actually contains `position` — i.e. the cursor sits inside
-    *      that symbol's own body/signature, not merely referencing it from elsewhere (a reference
-    *      to a method defined elsewhere never satisfies this, so callee/argument references
-    *      correctly fall through to the walk below rather than jumping to the callee's unrelated
-    *      definition).
+    *   1. the innermost occurrence under the cursor (`coveringOccurrence`), when ITS OWN definition
+    *      range (from `symbolDefinitionRange`) actually contains `position` — i.e. the cursor sits
+    *      inside that symbol's own body/signature, not merely referencing it from elsewhere (a
+    *      reference to a method defined elsewhere never satisfies this, so callee/argument
+    *      references correctly fall through to the walk below rather than jumping to the callee's
+    *      unrelated definition).
     *   2. otherwise, the innermost [[outline]] entry (searched via [[innermostContaining]]) whose
     *      span contains `position`'s line — covers references, literals, and any position that is
     *      not itself a resolvable occurrence.
@@ -246,11 +246,11 @@ final class SourceService(val ctx: AnalysisContext):
   ): Option[List[SourceAnnotation]] =
     index.document(uri.value).map { doc =>
       val locals = TypeRenderer.localsOf(index, doc)
-      val h = SyntheticAnnotations(index, locals)
+      val sa = SyntheticAnnotations(index, locals)
       val calls = ElaboratedCalls(index, locals)
       val synthetic0: List[SourceAnnotation] = detail match {
         case SourceDetail.Terse =>
-          val terse = doc.synthetics.iterator.flatMap(h.syntheticAnnotation(_, sourceLines)).toList
+          val terse = doc.synthetics.iterator.flatMap(sa.syntheticAnnotation(_, sourceLines)).toList
           val elaborated = calls
             .fullAnnotations(doc, sourceLines)
             .map(a => a.copy(kind = "elaborated", text = s"elaborated: ${a.text}"))
@@ -262,7 +262,7 @@ final class SourceService(val ctx: AnalysisContext):
           // the mirror of Terse keeping the elaborated note where one exists.
           val full = calls.fullAnnotations(doc, sourceLines)
           val fullLines = full.map(_.line).toSet
-          val terse = doc.synthetics.iterator.flatMap(h.syntheticAnnotation(_, sourceLines)).toList
+          val terse = doc.synthetics.iterator.flatMap(sa.syntheticAnnotation(_, sourceLines)).toList
           terse.filterNot(a => fullLines.contains(a.line)) ++ full
       }
       // Drop the redundant `(using …)` a given/def forwards into its OWN construction: the note
@@ -278,7 +278,7 @@ final class SourceService(val ctx: AnalysisContext):
           defStarts.exists((dl, dc) => dl == a.line && dc >= a.character)
       )
       val defTypes: List[SourceAnnotation] = doc.occurrences.iterator
-        .flatMap(h.defTypeAnnotation(_, sourceLines))
+        .flatMap(sa.defTypeAnnotation(_, sourceLines))
         .map { a =>
           if a.text.startsWith(": ") then a.copy(text = s"type: ${a.text.drop(2)}")
           else a

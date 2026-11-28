@@ -692,7 +692,7 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     )
     val az = Analyzer(AnalysisContext(index(doc("ic.scala", symbols, Nil))))
     val sym = TypeSymbol.from("ic/Show#").fold(fail(_), identity)
-    val chain = az.traceImplicitChain(sym)
+    val chain = az.implicits.traceImplicitChain(sym)
     assertEquals(chain.queryType, "ic/Show#")
     assert(chain.steps.exists(_.target.displayName == "showFromEq"), chain.steps.toString)
     assert(chain.steps.exists(_.target.displayName == "eqInst"), "transitive Eq given reached")
@@ -743,7 +743,10 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     val az = Analyzer(AnalysisContext(index(doc("tc.scala", symbols, Nil))))
     val sym = TypeSymbol.from("tc/Show#").fold(fail(_), identity)
     val resolved =
-      az.traceImplicitChain(sym, Some("Show[List[Int]]")).resolved.getOrElse(fail("no tree"))
+      az.implicits
+        .traceImplicitChain(sym, Some("Show[List[Int]]"))
+        .resolved
+        .getOrElse(fail("no tree"))
     assertEquals(resolved.chosen.map(_.displayName), Some("listShow"))
     assertEquals(resolved.children.map(_.targetType), List("Show[Int]"))
     assertEquals(resolved.children.head.chosen.map(_.displayName), Some("intShow"))
@@ -771,7 +774,8 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     )
     val az = Analyzer(AnalysisContext(index(doc("amb.scala", symbols, Nil))))
     val sym = TypeSymbol.from("tc/Show#").fold(fail(_), identity)
-    val resolved = az.traceImplicitChain(sym, Some("Show[Int]")).resolved.getOrElse(fail("no tree"))
+    val resolved =
+      az.implicits.traceImplicitChain(sym, Some("Show[Int]")).resolved.getOrElse(fail("no tree"))
     assert(resolved.ambiguous)
     assertEquals(resolved.chosen, None)
     assertEquals(resolved.candidates.map(_.target.displayName).toSet, Set("intShow1", "intShow2"))
@@ -813,7 +817,8 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     )
     val az = Analyzer(AnalysisContext(index(doc("cycle.scala", symbols, Nil))))
     val sym = TypeSymbol.from("cy/Show#").fold(fail(_), identity)
-    val resolved = az.traceImplicitChain(sym, Some("Show[Int]")).resolved.getOrElse(fail("no tree"))
+    val resolved =
+      az.implicits.traceImplicitChain(sym, Some("Show[Int]")).resolved.getOrElse(fail("no tree"))
     assertEquals(resolved.chosen.map(_.displayName), Some("showFromEq"))
     val eqNode = resolved.children.headOption.getOrElse(fail("missing Eq dependency"))
     assertEquals(eqNode.chosen.map(_.displayName), Some("eqFromShow"))

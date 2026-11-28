@@ -236,20 +236,20 @@ class AnalyzerSuite extends munit.FunSuite:
   }
 
   test("resolveImplicits lists given definitions producing a type, ignoring params/synthetics") {
-    val r = az.resolveImplicits(tpe(Show))
+    val r = az.implicits.resolveImplicits(tpe(Show))
     assertEquals(r.candidates.map(_.target.symbol), List(IntShow, ListShow))
     assertEquals(r.candidates.map(_.tpe).toSet, Set("Show[Int]", "Show[List[A]]"))
     assertEquals(r.chosen, None) // two candidates → ambiguous
   }
 
   test("resolveImplicits picks `chosen` when exactly one given matches") {
-    val r = az.resolveImplicits(tpe(Eq))
+    val r = az.implicits.resolveImplicits(tpe(Eq))
     assertEquals(r.candidates.map(_.target.symbol), List(IntEq))
     assertEquals(r.chosen.map(_.symbol), Some(IntEq))
   }
 
   test("traceImplicitChain records implicit dependencies of each given") {
-    val steps = az.traceImplicitChain(tpe(Show)).steps
+    val steps = az.implicits.traceImplicitChain(tpe(Show)).steps
     assertEquals(steps.map(_.target.symbol), List(IntShow, ListShow))
     val listStep = steps.find(_.target.symbol == ListShow).getOrElse(fail("listShow step missing"))
     assertEquals(listStep.dependsOn, List(Show)) // Show[List[A]] needs a Show[A]

@@ -1,6 +1,7 @@
 package com.github.mercurievv.scalasemantic.analysis
 
 import com.github.mercurievv.scalasemantic.analysis.graph.StructureMetrics
+import com.github.mercurievv.scalasemantic.analysis.implicits.ImplicitService
 import com.github.mercurievv.scalasemantic.analysis.render.TypeRenderer
 import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
 import com.github.mercurievv.scalasemantic.analysis.source.SourceService
@@ -22,15 +23,13 @@ import scala.meta.internal.semanticdb as s
   *
   * Everything it reads is its [[AnalysisContext]]; [[withBuffer]] / [[bufferOnly]] return a new
   * analyzer over a new context, so every query sees the buffer. The tools are grouped into
-  * services: [[symbols]] ([[symbols.SymbolService]]) and [[source]] ([[source.SourceService]]);
-  * type and signature rendering lives in [[render.TypeRenderer]], and the implicit-resolution
-  * primitives in [[AnalyzerHelpers]]. The methods still here orchestrate them into tool results.
+  * services: [[symbols]] ([[symbols.SymbolService]]), [[source]] ([[source.SourceService]]) and
+  * [[implicits]] ([[implicits.ImplicitService]]); type and signature rendering lives in
+  * [[render.TypeRenderer]]. The methods still here orchestrate them into tool results.
   */
 final class Analyzer(val ctx: AnalysisContext):
 
   import ctx.index
-
-  private val h = AnalyzerHelpers(index)
 
   private val tr = TypeRenderer(index)
 
@@ -41,6 +40,9 @@ final class Analyzer(val ctx: AnalysisContext):
 
   /** Outline, definition spans, source annotations and the typed-hole query. */
   lazy val source: SourceService = SourceService(ctx)
+
+  /** Given/implicit resolution: producers of a type, the implicit chain and the resolution tree. */
+  lazy val implicits: ImplicitService = ImplicitService(ctx)
 
   /** True when no `*.semanticdb` file was found/loaded at all — SemanticDB likely isn't enabled or
     * the project hasn't been compiled yet, as opposed to a query simply matching nothing.
@@ -387,165 +389,6 @@ final class Analyzer(val ctx: AnalysisContext):
         call
       )
     }
-
-  // --- resolve-implicits ----------------------------------------------------
-
-  /** Implicit/given instances in the index that produce the given type (by symbol). For a `given`
-    * object this is a parent it extends; for a `given def` it is the (possibly synthetic) return
-    * type's parent. `chosen` is set only when exactly one candidate exists.
-    */
-  @pure
-  def resolveImplicits(typeSymbol: TypeSymbol): ImplicitResolution =
-    val sym = typeSymbol.value
-    val candidates = h.implicitsProducing(sym).map { si =>
-      ImplicitCandidate(
-        sq.symbolRef(si.symbol),
-        tr.renderType(h.producedType(si)),
-        fromExplicitImport = false
-      )
-    }
-    val chosen = candidates match
-      case one :: Nil => Some(one.target)
-      case _          => None
-    ImplicitResolution(sym, chosen, candidates)
-      .ensuring(res =>
-        res.chosen.isDefined == (res.candidates.size == 1) && res.chosen.forall(c =>
-          res.candidates.headOption.exists(_.target == c)
-        )
-      )
-
-  // --- trace-implicit-chain -------------------------------------------------
-
-  /** Givens producing `typeSymbol`, plus the implicit dependencies they pull in, walked
-    * transitively. Each step records the implicit-parameter types it `dependsOn`.
-    */
-  def traceImplicitChain(
-      typeSymbol: TypeSymbol,
-      appliedType: Option[String] = None
-  ): ImplicitChain =
-    val sym = typeSymbol.value
-    def loop(
-        queue: List[String],
-        seenTypes: List[String],
-        steps: List[ImplicitChainStep]
-    ): List[ImplicitChainStep] =
-      queue match
-        case Nil         => steps
-        case tpe :: rest =>
-          if seenTypes.contains(tpe) then loop(rest, seenTypes, steps)
-          else
-            val produced = h.implicitsProducing(tpe)
-            val newSteps = produced.map { si =>
-              val deps = h.implicitDependencyHeads(si)
-              ImplicitChainStep(sq.symbolRef(si.symbol), tr.renderType(h.producedType(si)), deps)
-            }
-            val nextTypes = produced.flatMap(h.implicitDependencyHeads)
-            loop(rest ::: nextTypes, tpe :: seenTypes, steps ::: newSteps)
-    ImplicitChain(
-      sym,
-      loop(List(sym), Nil, Nil).distinctBy(_.target.symbol),
-      appliedType.map(resolveImplicitTree)
-    )
-
-  private case class TypePattern(name: String, args: List[TypePattern]):
-    def rendered: String =
-      if args.isEmpty then name else args.map(_.rendered).mkString(s"$name[", ", ", "]")
-
-  private def resolveImplicitTree(targetType: String): ImplicitTree =
-    def typeSymbolForName(name: String): Option[String] =
-      index.symbols.values
-        .filter(si => index.isType(si.symbol) && si.displayName == name)
-        .toList
-        .sortBy(_.symbol)
-        .headOption
-        .map(_.symbol)
-
-    def parseType(s0: String): TypePattern =
-      val s = s0.trim
-      val bracket = s.indexOf('[')
-      if bracket < 0 then TypePattern(s, Nil)
-      else
-        val name = s.take(bracket).trim
-        val inside = s.drop(bracket + 1).dropRight(1)
-        TypePattern(name, splitTypeArgs(inside).map(parseType))
-
-    def splitTypeArgs(s: String): List[String] =
-      val (parts, last, _) = s.foldLeft((List.empty[String], "", 0)) {
-        case ((acc, cur, depth), ',') if depth == 0 =>
-          (cur.trim :: acc, "", depth)
-        case ((acc, cur, depth), '[') =>
-          (acc, s"$cur[", depth + 1)
-        case ((acc, cur, depth), ']') =>
-          (acc, s"$cur]", depth - 1)
-        case ((acc, cur, depth), c) =>
-          (acc, s"$cur$c", depth)
-      }
-      (last.trim :: parts).filter(_.nonEmpty).reverse
-
-    def unify(
-        pattern: TypePattern,
-        wanted: TypePattern,
-        tparams: Set[String],
-        bindings: Map[String, TypePattern]
-    ): Option[Map[String, TypePattern]] =
-      if tparams.contains(pattern.name) && pattern.args.isEmpty then
-        bindings.get(pattern.name) match
-          case Some(bound) if bound == wanted => Some(bindings)
-          case Some(_)                        => None
-          case None                           => Some(bindings.updated(pattern.name, wanted))
-      else if pattern.name == wanted.name && pattern.args.size == wanted.args.size then
-        pattern.args.zip(wanted.args).foldLeft(Option(bindings)) {
-          case (Some(acc), (p, w)) => unify(p, w, tparams, acc)
-          case (None, _)           => None
-        }
-      else None
-
-    def substitute(tpe: TypePattern, bindings: Map[String, TypePattern]): TypePattern =
-      bindings.getOrElse(tpe.name, tpe.copy(args = tpe.args.map(substitute(_, bindings))))
-
-    def build(target: TypePattern, seen: Set[String]): ImplicitTree =
-      val targetText = target.rendered
-      if seen.contains(targetText) then
-        ImplicitTree(targetText, None, Nil, Nil, ambiguous = false, cycle = true)
-      else
-        val candidates = typeSymbolForName(target.name).toList.flatMap { head =>
-          h.implicitsProducing(head).flatMap { si =>
-            val produced = parseType(tr.renderType(h.producedType(si)))
-            unify(produced, target, tr.typeParameterNames(si), Map.empty).map(si -> _)
-          }
-        }
-        val renderedCandidates = candidates.map { (si, _) =>
-          ImplicitCandidate(
-            sq.symbolRef(si.symbol),
-            tr.renderType(h.producedType(si)),
-            fromExplicitImport = false
-          )
-        }
-        val chosen = candidates match
-          case (si, bindings) :: Nil =>
-            val children = h.implicitDependencyTypes(si).map { dep =>
-              build(substitute(parseType(tr.renderType(dep)), bindings), seen + targetText)
-            }
-            ImplicitTree(
-              targetText,
-              Some(sq.symbolRef(si.symbol)),
-              renderedCandidates,
-              children,
-              ambiguous = false,
-              cycle = false
-            )
-          case _ =>
-            ImplicitTree(
-              targetText,
-              None,
-              renderedCandidates,
-              Nil,
-              ambiguous = candidates.size > 1,
-              cycle = false
-            )
-        chosen
-
-    build(parseType(targetType), Set.empty)
 
   // --- call-graph path-find -------------------------------------------------
 

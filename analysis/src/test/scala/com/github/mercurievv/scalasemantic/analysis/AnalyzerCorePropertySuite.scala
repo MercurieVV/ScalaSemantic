@@ -112,7 +112,7 @@ class AnalyzerCorePropertySuite extends munit.ScalaCheckSuite:
   ):
     forAll(Gen.chooseNum(0, 5)) { n =>
       val givens = (0 until n).map(i => givenObj(s"${P}show$i.", s"show$i"))
-      val r = analyzer((showCls +: givens)*).resolveImplicits(tpe(s"${P}Show#"))
+      val r = analyzer((showCls +: givens)*).implicits.resolveImplicits(tpe(s"${P}Show#"))
       r.candidates.size == n && (r.chosen.isDefined == (n == 1))
     }
 

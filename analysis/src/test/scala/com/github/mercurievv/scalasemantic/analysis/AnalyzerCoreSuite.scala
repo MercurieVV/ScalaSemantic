@@ -161,7 +161,7 @@ class AnalyzerCoreSuite extends munit.FunSuite:
 
   test("resolveImplicits: candidate is not from an explicit import; chosen iff unique"):
     val one = analyzer(showCls, givenObj(s"${P}intShow.", "intShow"))()
-    val r = one.resolveImplicits(tpe(s"${P}Show#"))
+    val r = one.implicits.resolveImplicits(tpe(s"${P}Show#"))
     assertEquals(r.candidates.map(_.target.displayName), List("intShow"))
     assert(!r.candidates.head.fromExplicitImport, "synthesized, not an explicit import")
     assertEquals(r.chosen.map(_.displayName), Some("intShow"))
@@ -170,7 +170,7 @@ class AnalyzerCoreSuite extends munit.FunSuite:
       givenObj(s"${P}intShow.", "intShow"),
       givenObj(s"${P}listShow.", "listShow")
     )()
-    assertEquals(two.resolveImplicits(tpe(s"${P}Show#")).chosen, None)
+    assertEquals(two.implicits.resolveImplicits(tpe(s"${P}Show#")).chosen, None)
 
   // --- call-path BFS --------------------------------------------------------
 

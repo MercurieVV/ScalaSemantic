@@ -289,7 +289,7 @@ class CompatSuite extends munit.FunSuite:
         .filter(isType)
         .flatMap(s => TypeSymbol.from(s).toOption)
         .foreach { t =>
-          try az.resolveImplicits(t)
+          try az.implicits.resolveImplicits(t)
           catch case e: Throwable => fail(s"[corpus $version] resolveImplicits threw on $t: $e")
         }
 
