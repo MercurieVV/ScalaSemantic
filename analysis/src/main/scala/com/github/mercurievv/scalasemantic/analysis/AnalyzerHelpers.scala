@@ -1,17 +1,16 @@
 package com.github.mercurievv.scalasemantic.analysis
 
 import com.github.mercurievv.scalasemantic.analysis.render.TypeRenderer
+import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
-import stainless.annotation.pure
 
 import scala.meta.internal.semanticdb as s
 
-/** Stateless query helpers over a [[SemanticIndex]]: type/signature rendering, symbol/scope and
-  * package lookups, glob/path predicates, range arithmetic, local-binding rendering, and the
-  * implicit-resolution primitives. These carry no per-analysis state — they only read the index —
-  * so [[Analyzer]] delegates to a single instance, keeping the tool methods (the "what") separate
-  * from these utilities (the "how").
+/** Stateless query helpers over a [[SemanticIndex]] still awaiting their service: source annotation
+  * (synthetics, inferred types, outline kinds), comment stripping, and the implicit-resolution
+  * primitives. Symbol lookups live in [[symbols.SymbolQueries]] and rendering in
+  * [[render.TypeRenderer]]; this delegates to both.
   */
 private[analysis] final class AnalyzerHelpers(
     index: SemanticIndex,
@@ -20,6 +19,9 @@ private[analysis] final class AnalyzerHelpers(
 
   /** Type and signature rendering over the same index and locals. */
   private val tr = TypeRenderer(index, locals)
+
+  /** Symbol lookups and projections over the same index and locals. */
+  private val sq = SymbolQueries(index, locals)
 
   // --- document outline -----------------------------------------------------
 
@@ -357,25 +359,6 @@ private[analysis] final class AnalyzerHelpers(
     lines.lift(lineNo).exists(line => nameStart >= 0 && nameStart < line.length) &&
     scan(lineNo, nameStart, 0)
 
-  // --- move plan ------------------------------------------------------------
-
-  /** A package symbol (`com/foo/bar/`) as a dotted name (`com.foo.bar`); empty for the root.
-    *
-    * Stainless: `@pure` — no side effects, result depends only on the input string. The standalone
-    * tool can verify purity of the `stripSuffix`/`replace` pipeline.
-    */
-  @pure
-  def packageDotted(pkgSymbol: String): String =
-    pkgSymbol.stripSuffix("/").replace('/', '.')
-
-  /** Dotted FQN of a type symbol: `scala/collection/immutable/List#` ->
-    * `scala.collection.immutable.List`.
-    */
-  @pure
-  def typeSymbolFqn(sym: String): String =
-    if sym == "scala/package.List#" then "scala.collection.immutable.List"
-    else sym.stripSuffix("#").replace('/', '.').replace('#', '.')
-
   /** Blank out line and block comments while preserving line count and string literals. */
   @SuppressWarnings(
     Array(
@@ -441,95 +424,6 @@ private[analysis] final class AnalyzerHelpers(
     // scalafix:on DisableSyntax.var
     out.toString.split("\n", -1).toIndexedSeq
 
-  /** Joins a package prefix and a simple name with a `.` separator, or returns the name alone when
-    * the package is empty (top-level declaration).
-    *
-    * Stainless contract:
-    *   - Precondition: `name` must not be empty (a valid identifier).
-    *   - `@pure` — deterministic, no heap effects.
-    */
-  @pure
-  def joinFqn(pkg: String, name: String): String =
-    require(name.nonEmpty)
-    if pkg.isEmpty then name else s"$pkg.$name"
-
-  /** The package a document belongs to: the owner of its first top-level global definition. `None`
-    * if the document is not indexed or declares nothing top-level.
-    */
-  def documentPackage(uri: String): Option[String] =
-    index.document(uri).flatMap { doc =>
-      doc.occurrences.iterator
-        .filter(_.role == s.SymbolOccurrence.Role.DEFINITION)
-        .map(_.symbol)
-        .filter(index.isGlobal)
-        .map(index.owner)
-        .find(index.isPackage)
-    }
-
-  // --- extract method plan --------------------------------------------------
-
-  /** A local symbol's display name (locals carry no descriptor, so fall back to the index). */
-  def localName(symbol: String): String =
-    tr.symbolInfo(symbol).map(_.displayName).filter(_.nonEmpty).getOrElse(symbol)
-
-  // --- path / glob predicates -----------------------------------------------
-
-  /** A predicate from an optional glob: `*` matches any run of chars, the rest is literal, matched
-    * unanchored (substring). `None` keeps everything.
-    */
-  def globMatcher(pattern: Option[String]): String => Boolean =
-    pattern match
-      case None       => _ => true
-      case Some(glob) =>
-        val regex = glob.split("\\*", -1).map(java.util.regex.Pattern.quote).mkString(".*").r
-        uri => regex.findFirstIn(uri).isDefined
-
-  /** A symbol-level predicate: keep a symbol when its definition uri matches the glob. A symbol
-    * with no definition occurrence in the index (e.g. external types) is dropped only when a filter
-    * is given. `None` keeps everything.
-    */
-  def bySymbolPath(pattern: Option[String]): String => Boolean =
-    pattern match
-      case None    => _ => true
-      case Some(_) =>
-        val keepUri = globMatcher(pattern)
-        sym => definitionUri(sym).exists(keepUri)
-
-  /** The document uri of a symbol's definition occurrence, if the index has one. */
-  def definitionUri(symbol: String): Option[String] =
-    index
-      .occurrencesOf(symbol)
-      .collectFirst:
-        case (uri, occ) if occ.role == s.SymbolOccurrence.Role.DEFINITION => uri
-
-  // --- class hierarchy ------------------------------------------------------
-
-  /** Direct parent symbols declared by a type's `ClassSignature` (empty for non-classes). */
-  def directParents(info: s.SymbolInformation): List[String] =
-    info.signature match
-      case c: s.ClassSignature => c.parents.flatMap(parentSymbol).toList
-      case _                   => Nil
-
-  /** Depth-first transitive parents (excluding `symbol` itself), de-duplicated by first sight. */
-  def linearize(symbol: String): List[String] =
-    def parentsOf(sym: String): List[String] = tr.symbolInfo(sym).map(directParents).getOrElse(Nil)
-    @annotation.tailrec
-    def loop(queue: List[String], seen: Set[String], acc: List[String]): List[String] =
-      queue match
-        case Nil          => acc.reverse
-        case head :: tail =>
-          if seen.contains(head) then loop(tail, seen, acc)
-          else loop(parentsOf(head) ::: tail, seen + head, head :: acc)
-    loop(parentsOf(symbol), Set.empty, Nil)
-
-  /** All indexed classes/traits that declare `symbol` among their direct parents. */
-  def knownSubtypes(symbol: String): List[String] =
-    index.symbols.values
-      .collect:
-        case si if directParents(si).contains(symbol) => si.symbol
-      .toList
-      .sorted
-
   // --- implicits ------------------------------------------------------------
 
   /** Given/implicit *definitions* (a given object or def/val) whose produced type's head is
@@ -539,7 +433,8 @@ private[analysis] final class AnalyzerHelpers(
   def implicitsProducing(typeSymbol: String): List[s.SymbolInformation] =
     index.symbols.values
       .collect:
-        case si if isGivenDefinition(si) && parentSymbol(producedType(si)).contains(typeSymbol) =>
+        case si
+            if isGivenDefinition(si) && sq.parentSymbol(producedType(si)).contains(typeSymbol) =>
           si
       .toList
       .sortBy(_.symbol)
@@ -564,10 +459,10 @@ private[analysis] final class AnalyzerHelpers(
     * with the interface that class extends; otherwise return `tpe` unchanged.
     */
   def unwrapSelfClass(tpe: s.Type, givenName: String): s.Type =
-    val isSelfClass = parentSymbol(tpe).exists(sym => tr.nameOf(sym) == givenName)
+    val isSelfClass = sq.parentSymbol(tpe).exists(sym => tr.nameOf(sym) == givenName)
     if !isSelfClass then tpe
     else
-      parentSymbol(tpe)
+      sq.parentSymbol(tpe)
         .flatMap(tr.symbolInfo)
         .map(_.signature)
         .collect { case c: s.ClassSignature => c.parents.find(notObject) }
@@ -575,7 +470,7 @@ private[analysis] final class AnalyzerHelpers(
         .getOrElse(tpe)
 
   def notObject(tpe: s.Type): Boolean =
-    !parentSymbol(tpe).contains("java/lang/Object#")
+    !sq.parentSymbol(tpe).contains("java/lang/Object#")
 
   /** Head symbols of an implicit method's implicit-parameter types (its dependencies). */
   def implicitDependencyHeads(info: s.SymbolInformation): List[String] =
@@ -584,7 +479,7 @@ private[analysis] final class AnalyzerHelpers(
         m.parameterLists.toList
           .flatMap(scope => tr.scopeInfos(Some(scope)))
           .filter(tr.isImplicit)
-          .flatMap(p => parentSymbol(tr.valueType(p)))
+          .flatMap(p => sq.parentSymbol(tr.valueType(p)))
       case _ => Nil
 
   def implicitDependencyTypes(info: s.SymbolInformation): List[s.Type] =
@@ -595,170 +490,3 @@ private[analysis] final class AnalyzerHelpers(
           .filter(tr.isImplicit)
           .map(tr.valueType)
       case _ => Nil
-
-  // --- shared helpers -------------------------------------------------------
-
-  /** Member symbols declared in a type's `ClassSignature.declarations` scope. */
-  def declarationSymbols(symbol: String): List[String] =
-    tr.symbolInfo(symbol)
-      .flatMap(_.signature match
-        case c: s.ClassSignature => Some(tr.scopeInfos(c.declarations).map(_.symbol).toList)
-        case _                   => None)
-      .getOrElse(Nil)
-
-  // --- product records (case classes) -----------------------------------------
-
-  /** The class half of a type/companion pair: `p/Foo#` for both `p/Foo#` and `p/Foo.`. `None` when
-    * the derived symbol is unknown to the index, so we never fabricate a symbol that this
-    * compiler/version did not emit.
-    */
-  def classSymbolOf(symbol: String): Option[String] =
-    if symbol.endsWith("#") then Some(symbol).filter(known)
-    else if symbol.endsWith(".") then Some(symbol.dropRight(1) + "#").filter(known)
-    else None
-
-  /** The companion-object term symbol `p/Foo.` for a class symbol `p/Foo#`, when the index knows
-    * it.
-    *
-    * This is the one that matters: in the SemanticDB emitted by Scala 3, a `Foo(...)` construction
-    * site resolves to the companion **object** symbol, not to `Foo.apply().` and not to
-    * ``Foo#`<init>`().`` — both of which are frequently absent from the index entirely.
-    */
-  def companionObjectOf(classSymbol: String): Option[String] =
-    Option.when(classSymbol.endsWith("#"))(classSymbol.dropRight(1) + ".").filter(known)
-
-  /** True for a case class / case object / enum case — anything carrying SemanticDB's `CASE`
-    * property, i.e. the types whose construction and `copy` sites live on generated members.
-    */
-  def isCaseLike(symbol: String): Boolean =
-    classSymbolOf(symbol).exists { cls =>
-      tr.symbolInfo(cls)
-        .exists(si => (si.properties & s.SymbolInformation.Property.CASE.value) != 0)
-    }
-
-  /** Symbols generated for a product record, each labelled by how it relates to the class, in a
-    * stable order. Every symbol is index-verified: nothing here is string-built and returned
-    * unchecked, because Scala 2.13 and Scala 3 disagree about which of these members exist.
-    */
-  def relatedProductSymbols(symbol: String): List[(String, String)] =
-    classSymbolOf(symbol).filter(_ => isCaseLike(symbol)).toList.flatMap { cls =>
-      val decls = declarationSymbols(cls)
-      val companion = companionObjectOf(cls)
-      val constructors = decls.filter(named("<init>"))
-      val paramNames = constructorParamNames(constructors)
-      val related =
-        companion.map("companion" -> _).toList
-          ++ constructors.map("constructors" -> _)
-          ++ decls.filter(named("copy")).map("copy" -> _)
-          ++ decls.filter(s => paramNames.contains(tr.nameOf(s))).map("accessors" -> _)
-          ++ companion.toList.flatMap(declarationSymbols).collect {
-            case s if named("apply")(s)   => "apply" -> s
-            case s if named("unapply")(s) => "unapply" -> s
-          }
-      related.filterNot(_._2 == symbol).distinct
-    }
-
-  /** Display names of the primary constructor's first parameter list — the case-class fields whose
-    * accessors we surface. Empty when no constructor is indexed.
-    */
-  private def constructorParamNames(constructors: List[String]): Set[String] =
-    constructors
-      .flatMap(tr.symbolInfo)
-      .collect { case si =>
-        si.signature match
-          case m: s.MethodSignature =>
-            m.parameterLists.headOption.toList.flatMap(sc =>
-              tr.scopeInfos(Some(sc)).map(_.displayName)
-            )
-          case _ => Nil
-      }
-      .flatten
-      .toSet
-
-  private def named(name: String)(symbol: String): Boolean = tr.nameOf(symbol) == name
-
-  private def known(symbol: String): Boolean =
-    tr.symbolInfo(symbol).isDefined || index.occurrencesOf(symbol).nonEmpty
-
-  def memberInfo(member: String, declaredIn: String): MemberInfo =
-    MemberInfo(member, tr.nameOf(member), kindName(member), symbolRef(declaredIn))
-
-  /** Whether the 0-based `(line, character)` position lies inside the half-open range `r`
-    * (inclusive of start, exclusive of end). Thin `s.Range` adapter over the formally-verified
-    * [[PureKernels.rangeContains]] — this method only localizes the SemanticDB `s.Range` shape; the
-    * geometry (and its `[start, end)` half-open contract) is verified there.
-    */
-  def rangeContains(r: s.Range, line: Int, character: Int): Boolean =
-    PureKernels.rangeContains(
-      r.startLine,
-      r.startCharacter,
-      r.endLine,
-      r.endCharacter,
-      line,
-      character
-    )
-
-  /** A range's span as a single sortable key: lines dominate (×10000), columns break ties. Used by
-    * [[Analyzer.typeAtPosition]] to pick the most specific (smallest-span) occurrence covering a
-    * position, so the key MUST stay non-negative. Thin `s.Range` adapter over the formally-verified
-    * [[PureKernels.rangeSpan]], which proves the non-negativity invariant and computes in `Long` to
-    * make the overflow that an `Int` form suffers impossible for any 32-bit position.
-    */
-  def rangeSpan(r: s.Range): Long =
-    PureKernels.rangeSpan(r.startLine, r.endLine, r.startCharacter, r.endCharacter)
-
-  def location(uri: String, range: Option[s.Range]): Location =
-    val r = range.getOrElse(s.Range.defaultInstance)
-    Location(
-      uri,
-      Range(Position(r.startLine, r.startCharacter), Position(r.endLine, r.endCharacter))
-    )
-
-  def symbolRef(symbol: String): SymbolRef =
-    SymbolRef(symbol, tr.nameOf(symbol), kindName(symbol))
-
-  def kindName(symbol: String): SymbolKind =
-    SymbolKind.from(tr.symbolInfo(symbol).map(_.kind.toString).getOrElse("UNKNOWN"))
-
-  def parentSymbol(tpe: s.Type): Option[String] =
-    tpe match
-      case s.TypeRef(_, sym, _) => Some(sym)
-      case s.SingleType(_, sym) => Some(sym)
-      case _                    => None
-
-private[analysis] object AnalyzerHelpers:
-
-  /** The Levenshtein distance between `a` and `b` when it is at most `max`, else `None`. Callers
-    * that rank near-misses need the distance itself, not just a yes/no: sorting suggestions by
-    * symbol alone lets the alphabet outrank closeness. Bounded twice over: a length difference
-    * greater than `max` already exceeds it (each edit changes the length by at most one), so the
-    * quadratic work is skipped outright. The DP itself keeps only two rows, built by folding —
-    * `prev.zip(prev.drop(1))` hands each column its `(diagonal, above)` pair, which is all the
-    * recurrence needs.
-    */
-  /** A set-of-characters fingerprint: bit `c & 31` for every character of `s`. Two strings within
-    * edit distance `max` can differ in at most `2 * max` bits of it — one edit removes at most one
-    * distinct character and adds at most one — so [[maskWithin]] rejects most candidates for the
-    * price of an xor and a popcount, before the quadratic DP is ever entered. A necessary
-    * condition, never a sufficient one: a survivor still has to be measured.
-    */
-  def charMask(s: String): Int =
-    s.foldLeft(0)((mask, c) => mask | (1 << (c & 31)))
-
-  /** Whether two [[charMask]]s are compatible with an edit distance of at most `max`. */
-  def maskWithin(a: Int, b: Int, max: Int): Boolean =
-    Integer.bitCount(a ^ b) <= 2 * max
-
-  def editDistanceWithin(a: String, b: String, max: Int): Option[Int] =
-    if math.abs(a.length - b.length) > max then None
-    else
-      val first = Vector.range(0, b.length + 1)
-      val last = a.iterator.zipWithIndex.foldLeft(first) { case (prev, (ca, i)) =>
-        b.iterator.zip(prev.iterator.zip(prev.drop(1).iterator)).foldLeft(Vector(i + 1)) {
-          case (row, (cb, (diagonal, above))) =>
-            val substitution = diagonal + (if ca == cb then 0 else 1)
-            val left = row.lastOption.getOrElse(i + 1)
-            row :+ math.min(math.min(left + 1, above + 1), substitution)
-        }
-      }
-      last.lastOption.filter(_ <= max)

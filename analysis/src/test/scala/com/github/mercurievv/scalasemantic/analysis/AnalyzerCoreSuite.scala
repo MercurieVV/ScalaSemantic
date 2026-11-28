@@ -85,17 +85,17 @@ class AnalyzerCoreSuite extends munit.FunSuite:
 
   test("classHierarchy: parents, full linearization, known subtypes"):
     val az = analyzer(animalCls, dogCls, puppyCls, greetM, barkM)()
-    val h = az.classHierarchy(tpe(s"${P}Puppy#")).getOrElse(fail("no hierarchy"))
+    val h = az.symbols.classHierarchy(tpe(s"${P}Puppy#")).getOrElse(fail("no hierarchy"))
     assertEquals(h.parents.map(_.displayName), List("Dog"))
     assertEquals(h.linearization.map(_.displayName), List("Dog", "Animal", "Object"))
     assertEquals(
-      az.classHierarchy(tpe(s"${P}Animal#")).get.knownSubtypes.map(_.displayName),
+      az.symbols.classHierarchy(tpe(s"${P}Animal#")).get.knownSubtypes.map(_.displayName),
       List("Dog")
     )
 
   test("members: declared on the type, inherited from the linearization"):
     val az = analyzer(animalCls, dogCls, puppyCls, greetM, barkM)()
-    val m = az.members(tpe(s"${P}Dog#")).getOrElse(fail("no members"))
+    val m = az.symbols.members(tpe(s"${P}Dog#")).getOrElse(fail("no members"))
     assertEquals(m.declared.map(_.displayName), List("barkM"))
     assertEquals(m.inherited.map(_.displayName), List("greetM"))
 
@@ -122,15 +122,15 @@ class AnalyzerCoreSuite extends munit.FunSuite:
     )
     val az = analyzer(all, none, mixed)()
     assertEquals(
-      az.methodSignature(method(s"${P}C#a().")).get.parameterLists.map(_.isImplicit),
+      az.symbols.methodSignature(method(s"${P}C#a().")).get.parameterLists.map(_.isImplicit),
       List(true)
     )
     assertEquals(
-      az.methodSignature(method(s"${P}C#b().")).get.parameterLists.map(_.isImplicit),
+      az.symbols.methodSignature(method(s"${P}C#b().")).get.parameterLists.map(_.isImplicit),
       List(false)
     )
     assertEquals(
-      az.methodSignature(method(s"${P}C#c().")).get.parameterLists.map(_.isImplicit),
+      az.symbols.methodSignature(method(s"${P}C#c().")).get.parameterLists.map(_.isImplicit),
       List(false)
     )
 
@@ -142,7 +142,7 @@ class AnalyzerCoreSuite extends munit.FunSuite:
     val get0 = methodSig(s"${P}Box#get().", "get", Nil) // same owner, different name
     val otherPut = methodSig("com/y/Other#put().", "put", Nil) // same name, different owner
     val az = analyzer(put0, put1, get0, otherPut)()
-    val o = az.findOverloads(method(s"${P}Box#put()."))
+    val o = az.symbols.findOverloads(method(s"${P}Box#put()."))
     assertEquals(o.name, "put")
     assertEquals(o.overloads.map(_.symbol), List(s"${P}Box#put().", s"${P}Box#put(+1)."))
     assert(o.overloads.forall(_.displayName == "put"))

@@ -32,7 +32,7 @@ class AnalyzerGoldenSuite extends munit.FunSuite:
 
   test("findUsages for Animal matches golden reference"):
     val sym = SemanticDbSymbol.from(Animal).fold(fail(_), identity)
-    val result = az.findUsages(sym)
+    val result = az.symbols.findUsages(sym)
     val actual = Printer.spaces2.copy(colonLeft = "").print(result.asJson)
 
     if Files.exists(goldenPath) then

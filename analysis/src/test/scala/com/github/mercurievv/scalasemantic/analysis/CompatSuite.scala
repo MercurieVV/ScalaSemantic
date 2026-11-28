@@ -77,8 +77,8 @@ class CompatSuite extends munit.FunSuite:
     test(s"[$version] related product-record usages cover sites the class symbol misses"):
       val point = find("Point", (s: String) => s.endsWith("#"))
       val sym = SemanticDbSymbol.from(point).fold(fail(_), identity)
-      val plain = az.findUsages(sym, None, Some(Set.empty))
-      val full = az.findUsages(sym)
+      val plain = az.symbols.findUsages(sym, None, Some(Set.empty))
+      val full = az.symbols.findUsages(sym)
       assert(full.related.nonEmpty, s"[$version] no related groups for a case class")
       val plainLocs = (plain.definitions ++ plain.references).toSet
       val added = full.related.flatMap(_.locations).toSet.diff(plainLocs)
@@ -112,7 +112,7 @@ class CompatSuite extends munit.FunSuite:
     test(s"[$version] no method signature renders an empty type"):
       idx.symbols.keys
         .filter(s => s.startsWith(pkg) && isMethod(s) && !isCtor(s))
-        .flatMap(s => az.methodSignature(meth(s)))
+        .flatMap(s => az.symbols.methodSignature(meth(s)))
         .foreach { sig =>
           assert(!sig.returnType.isEmpty, s"[$version] empty return type in: ${sig.symbol}")
           sig.parameterLists.flatMap(_.parameters).foreach { p =>
@@ -180,7 +180,7 @@ class CompatSuite extends munit.FunSuite:
 
     test(s"[corpus $version] class hierarchy: B <: A (Overrides.scala)"):
       val b = findAny(s => isType(s) && s.endsWith("example/B#"))
-      val h = az.classHierarchy(TypeSymbol.from(b).fold(fail(_), identity))
+      val h = az.symbols.classHierarchy(TypeSymbol.from(b).fold(fail(_), identity))
       assert(
         h.exists(_.parents.exists(_.displayName == "A")),
         s"hierarchy=$h"
@@ -188,12 +188,12 @@ class CompatSuite extends munit.FunSuite:
 
     test(s"[corpus $version] members: A declares foo; B inherits or overrides foo"):
       val a = findAny(s => isType(s) && s.endsWith("example/A#"))
-      val ma = az.members(TypeSymbol.from(a).fold(fail(_), identity))
+      val ma = az.symbols.members(TypeSymbol.from(a).fold(fail(_), identity))
       assert(ma.exists(_.declared.exists(_.displayName == "foo")), s"members=$ma")
 
     test(s"[corpus $version] find-usages of A (Overrides.scala) is non-empty"):
       val a = findAny(s => isType(s) && s.endsWith("example/A#"))
-      val u = az.findUsages(SemanticDbSymbol.from(a).fold(fail(_), identity))
+      val u = az.symbols.findUsages(SemanticDbSymbol.from(a).fold(fail(_), identity))
       assert(
         (u.definitions ++ u.references).nonEmpty,
         "expected at least the definition occurrence"
@@ -203,17 +203,17 @@ class CompatSuite extends munit.FunSuite:
       s"[corpus $version] method signature: NamedApplyBlockMethods.foo (NamedApplyBlock.scala) renders with Int return"
     ):
       val foo = findAny(s => isMethod(s) && s.endsWith("example/NamedApplyBlockMethods.foo()."))
-      val sig = az.methodSignature(MethodSymbol.from(foo).fold(fail(_), identity))
+      val sig = az.symbols.methodSignature(MethodSymbol.from(foo).fold(fail(_), identity))
       assert(sig.exists(_.returnType == "Int"), s"signature=$sig")
 
     test(s"[corpus $version] value class: C1 (Classes.scala) declares x1"):
       val c1 = findAny(s => isType(s) && s.endsWith("classes/C1#"))
-      val m = az.members(TypeSymbol.from(c1).fold(fail(_), identity))
+      val m = az.symbols.members(TypeSymbol.from(c1).fold(fail(_), identity))
       assert(m.exists(_.declared.exists(_.displayName == "x1")), s"members=$m")
 
     test(s"[corpus $version] implicit class: M.C5 (Classes.scala) declares x"):
       val c5 = findAny(s => isType(s) && s.endsWith("classes/M.C5#"))
-      val m = az.members(TypeSymbol.from(c5).fold(fail(_), identity))
+      val m = az.symbols.members(TypeSymbol.from(c5).fold(fail(_), identity))
       assert(m.exists(_.declared.exists(_.displayName == "x")), s"members=$m")
 
     if version == "scala-3" then
@@ -236,7 +236,7 @@ class CompatSuite extends munit.FunSuite:
     if version == "scala-2.13" then
       test(s"[corpus $version] package object: flags.p.package.z (Flags_2.13.scala) returns Int"):
         val z = findAny(s => isMethod(s) && s.endsWith("flags/p/package.z()."))
-        val sig = az.methodSignature(MethodSymbol.from(z).fold(fail(_), identity))
+        val sig = az.symbols.methodSignature(MethodSymbol.from(z).fold(fail(_), identity))
         assertEquals(sig.map(_.returnType), Some("Int"))
 
     // `example/Shadow#*` (scala-3 corpus, `ShadowedParameters.scala`) is a fixture that deliberately
@@ -255,7 +255,7 @@ class CompatSuite extends munit.FunSuite:
       idx.symbols.keys
         .filter(s => isMethod(s) && !isCtor(s) && !s.startsWith(knownEmptyTypeExceptionOwner))
         .flatMap(s => MethodSymbol.from(s).toOption)
-        .flatMap(m => az.methodSignature(m))
+        .flatMap(m => az.symbols.methodSignature(m))
         .foreach { sig =>
           assert(!sig.returnType.isEmpty, s"[corpus $version] empty return type in: ${sig.symbol}")
           sig.parameterLists.flatMap(_.parameters).foreach { p =>
@@ -271,7 +271,7 @@ class CompatSuite extends munit.FunSuite:
         .filter(isType)
         .flatMap(s => TypeSymbol.from(s).toOption)
         .foreach { t =>
-          try az.classHierarchy(t)
+          try az.symbols.classHierarchy(t)
           catch case e: Throwable => fail(s"[corpus $version] classHierarchy threw on $t: $e")
         }
 
@@ -280,7 +280,7 @@ class CompatSuite extends munit.FunSuite:
         .filter(isType)
         .flatMap(s => TypeSymbol.from(s).toOption)
         .foreach { t =>
-          try az.members(t)
+          try az.symbols.members(t)
           catch case e: Throwable => fail(s"[corpus $version] members threw on $t: $e")
         }
 
@@ -297,7 +297,7 @@ class CompatSuite extends munit.FunSuite:
       idx.symbols.keys
         .flatMap(s => SemanticDbSymbol.from(s).toOption)
         .foreach { sym =>
-          try az.findUsages(sym)
+          try az.symbols.findUsages(sym)
           catch case e: Throwable => fail(s"[corpus $version] findUsages threw on $sym: $e")
         }
   }

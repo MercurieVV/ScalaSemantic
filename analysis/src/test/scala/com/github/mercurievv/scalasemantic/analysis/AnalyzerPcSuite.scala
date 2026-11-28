@@ -46,13 +46,15 @@ class AnalyzerPcSuite extends munit.FunSuite:
 
   test("withBuffer is a no-op without a PC backend") {
     val plain = Analyzer(AnalysisContext(new SemanticIndex(Vector.empty)))
-    assert(plain.withBuffer(uri, source).findSymbol("Dog").isEmpty)
+    assert(plain.withBuffer(uri, source).symbols.findSymbol("Dog").isEmpty)
   }
 
   test("method_signature resolves on an uncompiled buffer via the PC overlay") {
     val live = az.withBuffer(uri, source)
-    val bark = live.findSymbol("bark").headOption.getOrElse(fail("bark not found in overlay"))
-    val sig = live.methodSignature(meth(bark.symbol)).getOrElse(fail("no signature for bark"))
+    val bark =
+      live.symbols.findSymbol("bark").headOption.getOrElse(fail("bark not found in overlay"))
+    val sig =
+      live.symbols.methodSignature(meth(bark.symbol)).getOrElse(fail("no signature for bark"))
     assertEquals(sig.returnType, "Int")
     assert(sig.rendered.contains("loud: Boolean"), sig.rendered)
   }
@@ -70,7 +72,7 @@ class AnalyzerPcSuite extends munit.FunSuite:
     )
 
     val live = routed.withBuffer(uri, source, "module-a/src/main/scala/Dog.scala")
-    assert(live.findSymbol("Dog").nonEmpty, "routed backend must still overlay the buffer")
+    assert(live.symbols.findSymbol("Dog").nonEmpty, "routed backend must still overlay the buffer")
     assertEquals(routedUris.get, List("module-a/src/main/scala/Dog.scala"))
   }
 
@@ -78,7 +80,9 @@ class AnalyzerPcSuite extends munit.FunSuite:
     val live = az.withBuffer(uri, source)
     // Line 3 (0-based), the `bark` definition occurrence: `  def bark(...)`.
     val at =
-      live.typeAtPosition(doc(uri.toString), pos(3, 6)).getOrElse(fail("nothing at bark position"))
+      live.symbols
+        .typeAtPosition(doc(uri.toString), pos(3, 6))
+        .getOrElse(fail("nothing at bark position"))
     assertEquals(at.displayName, "bark")
     assertEquals(at.tpe, "Int")
   }
@@ -147,10 +151,13 @@ class AnalyzerPcSuite extends munit.FunSuite:
     val withDisk = Analyzer(AnalysisContext(new SemanticIndex(Vector(diskDoc)), Some(backend)))
 
     val pcOnly = withDisk.bufferOnly(uri, source, "Dog.scala").getOrElse(fail("no PC backend"))
-    assert(pcOnly.findSymbol("Dog").nonEmpty, "PC-only must see the buffer")
-    assert(pcOnly.findSymbol("Other").isEmpty, "PC-only must NOT consult the disk index")
+    assert(pcOnly.symbols.findSymbol("Dog").nonEmpty, "PC-only must see the buffer")
+    assert(pcOnly.symbols.findSymbol("Other").isEmpty, "PC-only must NOT consult the disk index")
 
     val overlaid = withDisk.withBuffer(uri, source, "Dog.scala")
-    assert(overlaid.findSymbol("Dog").nonEmpty, "overlay sees the buffer")
-    assert(overlaid.findSymbol("Other").nonEmpty, "overlay keeps the rest of the disk index")
+    assert(overlaid.symbols.findSymbol("Dog").nonEmpty, "overlay sees the buffer")
+    assert(
+      overlaid.symbols.findSymbol("Other").nonEmpty,
+      "overlay keeps the rest of the disk index"
+    )
   }

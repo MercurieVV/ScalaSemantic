@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.analysis
 
+import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.model.InputTypes.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
@@ -200,7 +201,7 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     )
     index(doc("p.scala", symbols, occs))
 
-  private val productHelpers = new AnalyzerHelpers(productIdx)
+  private val productHelpers = SymbolQueries(productIdx)
 
   test("relatedProductSymbols labels exactly the generated members, and nothing else"):
     assertEquals(
@@ -259,7 +260,7 @@ class AnalyzerToolsSuite extends munit.FunSuite:
   test("findUsages omits a related group whose symbol has no occurrences"):
     val az = Analyzer(AnalysisContext(productIdx))
     val sym = SemanticDbSymbol.from("p/Foo#").fold(fail(_), identity)
-    val groups = az.findUsages(sym).related
+    val groups = az.symbols.findUsages(sym).related
     assertEquals(
       groups.map(g => g.kind -> g.symbol),
       List(
@@ -293,22 +294,22 @@ class AnalyzerToolsSuite extends munit.FunSuite:
   test("findSymbol: exact vs substring, excludes <init>/params, ranks exact>prefix>substring"):
     val az = Analyzer(AnalysisContext(findIdx))
     assertEquals(
-      az.findSymbol("animal", exact = true).map(_.displayName),
+      az.symbols.findSymbol("animal", exact = true).map(_.displayName),
       List("Animal", "animal"),
       "exact (case-insensitive); AnimalKind/<init>/param excluded"
     )
     assertEquals(
-      az.findSymbol("anim").map(_.displayName),
+      az.symbols.findSymbol("anim").map(_.displayName),
       List("Animal", "animal", "AnimalKind"),
       "substring, ranked exact/prefix then by length"
     )
     assertEquals(
-      az.findSymbol("animal", kind = Some("CLASS")).map(_.displayName).toSet,
+      az.symbols.findSymbol("animal", kind = Some("CLASS")).map(_.displayName).toSet,
       Set("Animal", "AnimalKind"),
       "kind filter keeps only classes"
     )
-    assertEquals(az.findSymbol("animal", limit = lim(1)).size, 1, "limit applies")
-    assert(az.findSymbol("nomatch").isEmpty)
+    assertEquals(az.symbols.findSymbol("animal", limit = lim(1)).size, 1, "limit applies")
+    assert(az.symbols.findSymbol("nomatch").isEmpty)
 
   private def lim(n: Int) = PositiveInt.from(n, "limit").fold(fail(_), identity)
 
@@ -430,7 +431,8 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     )
     val az = Analyzer(AnalysisContext(index(doc("t.scala", symbols, occs))))
     val pos = SourcePosition.from(1, 2).fold(fail(_), identity)
-    val at = az.typeAtPosition(docUri("t.scala"), pos).getOrElse(fail("nothing at position"))
+    val at =
+      az.symbols.typeAtPosition(docUri("t.scala"), pos).getOrElse(fail("nothing at position"))
     assertEquals(at.symbol, "t/T#m().", "the tighter range wins")
     assertEquals(at.displayName, "m")
 
@@ -502,12 +504,15 @@ class AnalyzerToolsSuite extends munit.FunSuite:
       )
     )
     assertEquals(
-      az.findSymbol("cat").map(_.displayName),
+      az.symbols.findSymbol("cat").map(_.displayName),
       List("cat", "category", "scat"),
       "exact first, then prefix, then substring — not by length alone"
     )
-    assert(az.findSymbol("init").isEmpty, "<init> excluded by name even when it matches")
-    assert(!az.findSymbol("").map(_.displayName).contains(""), "empty display name excluded")
+    assert(az.symbols.findSymbol("init").isEmpty, "<init> excluded by name even when it matches")
+    assert(
+      !az.symbols.findSymbol("").map(_.displayName).contains(""),
+      "empty display name excluded"
+    )
 
   // ============== extract-method-plan: return arities & range-less ============
 

@@ -9,13 +9,13 @@
   "moduleCycles" : 0,
   "maxMainScc" : 1,
   "maxLayer" : 12,
-  "maxEfferent" : 45,
-  "maxHub" : 315,
+  "maxEfferent" : 36,
+  "maxHub" : 252,
   "cohesion" : {
     "domain" : 1.0,
     "mcp" : 0.8147295742232451,
     "wire" : 0.625974025974026,
-    "analysis" : 0.44907407407407407,
+    "analysis" : 0.47438752783964366,
     "pc" : 0.6666666666666666,
     "core" : 1.0,
     "launcher" : 1.0

@@ -45,7 +45,7 @@ class AnalyzerSuite extends munit.FunSuite:
     SourcePosition.from(line, character).fold(fail(_), identity)
 
   test("findUsages reports the definition and cross-type references of a trait") {
-    val u = az.findUsages(sym(Animal))
+    val u = az.symbols.findUsages(sym(Animal))
     assert(u.definitions.nonEmpty, "Animal should have a definition occurrence")
     // Dog and Fish both `extends Animal` → reference occurrences in other positions.
     assert(u.references.nonEmpty, "Animal should be referenced by its subtypes")
@@ -57,27 +57,30 @@ class AnalyzerSuite extends munit.FunSuite:
   private val CompatVirtualBase = "com/github/mercurievv/scalasemantic/compat/VirtualBase#"
 
   test("findSymbol kind filters to a single SymbolInformation kind") {
-    val traits = az.findSymbol("VirtualBase", kind = Some("TRAIT")).map(_.symbol).toSet
+    val traits = az.symbols.findSymbol("VirtualBase", kind = Some("TRAIT")).map(_.symbol).toSet
     assertEquals(traits, Set(CompatVirtualBase))
-    assert(az.findSymbol("VirtualBase", kind = Some("TRAIT")).forall(_.kind == SymbolKind.Trait))
+    assert(
+      az.symbols.findSymbol("VirtualBase", kind = Some("TRAIT")).forall(_.kind == SymbolKind.Trait)
+    )
   }
 
   test("findSymbol exact matches the whole display name only") {
-    val exact = az.findSymbol("VirtualBase", exact = true).map(_.displayName)
+    val exact = az.symbols.findSymbol("VirtualBase", exact = true).map(_.displayName)
     assert(exact.forall(_ == "VirtualBase"), exact.toString)
     assert(
-      az.findSymbol("VirtualBas", exact = true).isEmpty,
+      az.symbols.findSymbol("VirtualBas", exact = true).isEmpty,
       "no symbol is named exactly 'VirtualBas'"
     )
   }
 
   test("findSymbol pathFilter scopes by the symbol's definition uri") {
-    val scoped = az.findSymbol("VirtualBase", kind = Some("TRAIT"), pathFilter = Some("*compat*"))
+    val scoped =
+      az.symbols.findSymbol("VirtualBase", kind = Some("TRAIT"), pathFilter = Some("*compat*"))
     assertEquals(scoped.map(_.symbol), List(CompatVirtualBase))
   }
 
   test("findUsages dedups occurrence locations (no repeated uri:line:col)") {
-    val u = az.findUsages(sym(CompatVirtualBase))
+    val u = az.symbols.findUsages(sym(CompatVirtualBase))
     assertEquals(u.definitions, u.definitions.distinct, "definitions must be unique")
     assertEquals(u.references, u.references.distinct, "references must be unique")
     // golden counts after dedup: 2 defs (scala-3 + scala-2.13); VirtualBase is referenced by
@@ -87,8 +90,8 @@ class AnalyzerSuite extends munit.FunSuite:
   }
 
   test("findUsages pathFilter scopes occurrences to matching document uris") {
-    val all = az.findUsages(sym(CompatVirtualBase))
-    val scoped = az.findUsages(sym(CompatVirtualBase), Some("*scala-3*"))
+    val all = az.symbols.findUsages(sym(CompatVirtualBase))
+    val scoped = az.symbols.findUsages(sym(CompatVirtualBase), Some("*scala-3*"))
     assert(scoped.references.size < all.references.size, "filter must drop non-matching refs")
     assert(
       scoped.references.forall(_.uri.contains("scala-3")),
@@ -104,12 +107,17 @@ class AnalyzerSuite extends munit.FunSuite:
   }
 
   test("findUsages with no pathFilter is unchanged (None keeps everything)") {
-    assertEquals(az.findUsages(sym(CompatVirtualBase), None), az.findUsages(sym(CompatVirtualBase)))
+    assertEquals(
+      az.symbols.findUsages(sym(CompatVirtualBase), None),
+      az.symbols.findUsages(sym(CompatVirtualBase))
+    )
   }
 
   test("methodSignature captures type params and an implicit/using parameter list") {
     val sig =
-      az.methodSignature(meth(Render)).getOrElse(fail("render should have a method signature"))
+      az.symbols
+        .methodSignature(meth(Render))
+        .getOrElse(fail("render should have a method signature"))
     assertEquals(sig.typeParameters, List("A"))
     assertEquals(sig.parameterLists.size, 2)
     assertEquals(sig.parameterLists(0).isImplicit, false)
@@ -125,54 +133,59 @@ class AnalyzerSuite extends munit.FunSuite:
   }
 
   test("classHierarchy pathFilter scopes related types by their definition uri") {
-    val all = az.classHierarchy(tpe(Animal)).getOrElse(fail("Animal hierarchy"))
+    val all = az.symbols.classHierarchy(tpe(Animal)).getOrElse(fail("Animal hierarchy"))
     assertEquals(all.knownSubtypes.map(_.symbol), List(Dog, Fish))
     // Dog/Fish are defined under fixtures, so a compat-scoped glob drops them.
     val compat =
-      az.classHierarchy(tpe(Animal), Some("*compat*")).getOrElse(fail("Animal hierarchy"))
+      az.symbols.classHierarchy(tpe(Animal), Some("*compat*")).getOrElse(fail("Animal hierarchy"))
     assert(compat.knownSubtypes.isEmpty, compat.knownSubtypes.map(_.symbol).toString)
     val fixtures =
-      az.classHierarchy(tpe(Animal), Some("*fixtures*")).getOrElse(fail("Animal hierarchy"))
+      az.symbols.classHierarchy(tpe(Animal), Some("*fixtures*")).getOrElse(fail("Animal hierarchy"))
     assertEquals(fixtures.knownSubtypes.map(_.symbol), List(Dog, Fish))
   }
 
   test("classHierarchy with no pathFilter is unchanged (None keeps everything)") {
-    assertEquals(az.classHierarchy(tpe(Animal), None), az.classHierarchy(tpe(Animal)))
+    assertEquals(
+      az.symbols.classHierarchy(tpe(Animal), None),
+      az.symbols.classHierarchy(tpe(Animal))
+    )
   }
 
   test("members pathFilter scopes members by their definition uri") {
     // Robot inherits `greet` from Greeter (both in fixtures).
-    val all = az.members(tpe(Robot)).getOrElse(fail("Robot members"))
+    val all = az.symbols.members(tpe(Robot)).getOrElse(fail("Robot members"))
     assert(
       all.inherited.exists(_.displayName == "greet"),
       all.inherited.map(_.displayName).toString
     )
-    val compat = az.members(tpe(Robot), Some("*compat*")).getOrElse(fail("Robot members"))
+    val compat = az.symbols.members(tpe(Robot), Some("*compat*")).getOrElse(fail("Robot members"))
     assert(
       compat.declared.isEmpty && compat.inherited.isEmpty,
       "no Robot members live under compat"
     )
-    val fixtures = az.members(tpe(Robot), Some("*fixtures*")).getOrElse(fail("Robot members"))
+    val fixtures =
+      az.symbols.members(tpe(Robot), Some("*fixtures*")).getOrElse(fail("Robot members"))
     assert(fixtures.inherited.exists(_.displayName == "greet"))
   }
 
   test("members with no pathFilter is unchanged (None keeps everything)") {
-    assertEquals(az.members(tpe(Robot), None), az.members(tpe(Robot)))
+    assertEquals(az.symbols.members(tpe(Robot), None), az.symbols.members(tpe(Robot)))
   }
 
   test("classHierarchy lists direct parents and transitive linearization") {
-    val h = az.classHierarchy(tpe(Dog)).getOrElse(fail("Dog should have a class signature"))
+    val h = az.symbols.classHierarchy(tpe(Dog)).getOrElse(fail("Dog should have a class signature"))
     assert(h.parents.map(_.symbol).contains(Animal), s"Dog parents: ${h.parents.map(_.symbol)}")
     assert(h.linearization.map(_.symbol).contains(Animal), "Animal in Dog linearization")
   }
 
   test("classHierarchy finds known subtypes across the index (beyond a single-symbol query)") {
-    val h = az.classHierarchy(tpe(Animal)).getOrElse(fail("Animal should have a class signature"))
+    val h =
+      az.symbols.classHierarchy(tpe(Animal)).getOrElse(fail("Animal should have a class signature"))
     assertEquals(h.knownSubtypes.map(_.symbol), List(Dog, Fish))
   }
 
   test("findOverloads groups all methods sharing an owner and name") {
-    val o = az.findOverloads(meth(Over))
+    val o = az.symbols.findOverloads(meth(Over))
     assertEquals(o.name, "over")
     assertEquals(
       o.overloads.map(_.rendered).toSet,
@@ -181,7 +194,7 @@ class AnalyzerSuite extends munit.FunSuite:
   }
 
   test("findOverloads also lists same-named methods inherited from a parent type") {
-    val o = az.findOverloads(meth(OverloadChildFoo))
+    val o = az.symbols.findOverloads(meth(OverloadChildFoo))
     assertEquals(o.name, "foo")
     assertEquals(
       o.overloads.map(_.rendered).toSet,
@@ -194,20 +207,24 @@ class AnalyzerSuite extends munit.FunSuite:
   }
 
   test("members separates locally declared from inherited (non-overridden) members") {
-    val dog = az.members(tpe(Dog)).getOrElse(fail("Dog should have members"))
+    val dog = az.symbols.members(tpe(Dog)).getOrElse(fail("Dog should have members"))
     assert(dog.declared.map(_.displayName).contains("fetch"), dog.declared.toString)
     // Dog overrides `name`, so nothing concrete is left to inherit from Animal.
     assertEquals(dog.inherited, Nil)
 
-    val robot = az.members(tpe(Robot)).getOrElse(fail("Robot should have members"))
+    val robot = az.symbols.members(tpe(Robot)).getOrElse(fail("Robot should have members"))
     assertEquals(robot.inherited.map(_.displayName), List("greet"))
     assertEquals(robot.inherited.head.declaredIn.symbol, Greeter)
   }
 
   test("typeAtPosition resolves the symbol at a definition's own location") {
     val defLoc =
-      az.findUsages(sym(Dog)).definitions.headOption.getOrElse(fail("Dog needs a definition"))
-    val at = az
+      az.symbols
+        .findUsages(sym(Dog))
+        .definitions
+        .headOption
+        .getOrElse(fail("Dog needs a definition"))
+    val at = az.symbols
       .typeAtPosition(uri(defLoc.uri), pos(defLoc.range.start.line, defLoc.range.start.character))
       .getOrElse(fail("expected a symbol at Dog's definition position"))
     assertEquals(at.symbol, Dog)
@@ -215,7 +232,7 @@ class AnalyzerSuite extends munit.FunSuite:
   }
 
   test("typeAtPosition returns None for an unknown document") {
-    assertEquals(az.typeAtPosition(uri("does/not/exist.scala"), pos(0, 0)), None)
+    assertEquals(az.symbols.typeAtPosition(uri("does/not/exist.scala"), pos(0, 0)), None)
   }
 
   test("resolveImplicits lists given definitions producing a type, ignoring params/synthetics") {
@@ -289,7 +306,7 @@ class AnalyzerSuite extends munit.FunSuite:
   private val Order = "com/github/mercurievv/scalasemantic/fixtures/Order#"
 
   test("findUsages surfaces a case class's construction sites, which are not type references") {
-    val u = az.findUsages(sym(Order))
+    val u = az.symbols.findUsages(sym(Order))
     val kinds = u.related.map(_.kind).toSet
     // `Order(1, "widget")` resolves to the companion object symbol, so it is absent from
     // `references` entirely — this is the whole point of the related section.
@@ -301,37 +318,40 @@ class AnalyzerSuite extends munit.FunSuite:
   }
 
   test("findUsages relates copy and parameter accessors of a case class") {
-    val kinds = az.findUsages(sym(Order)).related.map(_.kind).toSet
+    val kinds = az.symbols.findUsages(sym(Order)).related.map(_.kind).toSet
     assert(kinds.contains("copy"), s"expected a copy group, got $kinds")
     assert(kinds.contains("accessors"), s"expected an accessors group, got $kinds")
   }
 
   test("findUsages relates nothing for a type that is not case-like") {
-    assertEquals(az.findUsages(sym(Animal)).related, Nil)
-    assertEquals(az.findUsages(sym(Dog)).related, Nil)
+    assertEquals(az.symbols.findUsages(sym(Animal)).related, Nil)
+    assertEquals(az.symbols.findUsages(sym(Dog)).related, Nil)
   }
 
   test("findUsages related kinds can be narrowed, and an empty set drops the section") {
-    val only = az.findUsages(sym(Order), None, Some(Set("companion")))
+    val only = az.symbols.findUsages(sym(Order), None, Some(Set("companion")))
     assertEquals(only.related.map(_.kind).distinct, List("companion"))
-    assertEquals(az.findUsages(sym(Order), None, Some(Set.empty)).related, Nil)
+    assertEquals(az.symbols.findUsages(sym(Order), None, Some(Set.empty)).related, Nil)
   }
 
   test("findUsages related groups honour pathFilter") {
-    val scoped = az.findUsages(sym(Order), Some("*nowhere*"))
+    val scoped = az.symbols.findUsages(sym(Order), Some("*nowhere*"))
     assertEquals(scoped.related, Nil)
   }
 
   test("findUsages dogfoods related expansion on this project's own UsagesResult") {
-    // The motivating case from #286: `UsagesResult(...)` is built inside `Analyzer.findUsages`,
+    // The motivating case from #286: `UsagesResult(...)` is built inside `SymbolService.findUsages`,
     // and that site resolves to the companion object — so the class symbol alone never sees it.
     val self = sym("com/github/mercurievv/scalasemantic/model/UsagesResult#")
-    val companion = az.findUsages(self).related.filter(_.kind == "companion")
+    val companion = az.symbols.findUsages(self).related.filter(_.kind == "companion")
     assert(companion.nonEmpty, "UsagesResult should relate to its companion object")
     val uris = companion.flatMap(_.locations).map(_.uri)
-    assert(uris.exists(_.endsWith("Analyzer.scala")), s"construction site not found, saw $uris")
+    assert(
+      uris.exists(_.endsWith("SymbolService.scala")),
+      s"construction site not found, saw $uris"
+    )
     // …and that site is genuinely absent from the plain type-reference answer.
-    val plain = az.findUsages(self, None, Some(Set.empty))
+    val plain = az.symbols.findUsages(self, None, Some(Set.empty))
     val plainLocs = (plain.definitions ++ plain.references).toSet
     assert(
       companion.flatMap(_.locations).exists(!plainLocs.contains(_)),
@@ -341,7 +361,7 @@ class AnalyzerSuite extends munit.FunSuite:
 
   test("renamePlan of a case class rewrites its construction sites too") {
     val plan = az.renamePlan(sym(Order), ScalaIdentifier.from("Purchase").fold(fail(_), identity))
-    val classOnly = az.findUsages(sym(Order), None, Some(Set.empty))
+    val classOnly = az.symbols.findUsages(sym(Order), None, Some(Set.empty))
     assert(
       plan.editCount > classOnly.definitions.size + classOnly.references.size,
       s"rename must cover the companion/constructor sites, got ${plan.editCount} edits"
@@ -378,5 +398,5 @@ class AnalyzerSuite extends munit.FunSuite:
       val kennel = top.find(_.name == "Kennel").getOrElse(fail(s"$how: no Kennel in $top"))
       assertEquals(kennel.children.map(_.name), List("adopt"), how)
     }
-    assert(overlaid.findSymbol("Animal").nonEmpty, "withBuffer keeps the disk index")
+    assert(overlaid.symbols.findSymbol("Animal").nonEmpty, "withBuffer keeps the disk index")
   }

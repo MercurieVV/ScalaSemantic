@@ -1,6 +1,7 @@
 package com.github.mercurievv.scalasemantic.analysis
 
 import com.github.mercurievv.scalasemantic.analysis.render.TypeRenderer
+import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import com.github.mercurievv.scalasemantic.testing.PropertyGens
@@ -41,6 +42,7 @@ import scala.util.Try
 class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
 
   private val h = AnalyzerHelpers(SemanticIndex.fromRoots(Nil))
+  private val q = SymbolQueries(SemanticIndex.fromRoots(Nil))
   private val tr = TypeRenderer(SemanticIndex.fromRoots(Nil))
   private val IMPLICIT_BIT = s.SymbolInformation.Property.IMPLICIT.value
 
@@ -85,14 +87,14 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
         else if ql == r.startLine then qc >= r.startCharacter
         else if ql == r.endLine then qc < r.endCharacter
         else true
-      h.rangeContains(r, ql, qc) == expected
+      q.rangeContains(r, ql, qc) == expected
     }
 
   property(
     "rangeContains: a point at exactly the start position is always inside (unless empty range)"
   ):
     forAll(genValidRange) { r =>
-      val startIsInside = h.rangeContains(r, r.startLine, r.startCharacter)
+      val startIsInside = q.rangeContains(r, r.startLine, r.startCharacter)
       // An empty (degenerate) range where start == end contains nothing
       val isEmpty = r.startLine == r.endLine && r.startCharacter == r.endCharacter
       if isEmpty then !startIsInside
@@ -102,17 +104,17 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
   property("rangeContains: a point strictly before the start line is never inside"):
     forAll(genValidRange, Gen.chooseNum(0, 8)) { (r, qc) =>
       if r.startLine == 0 then true // can't go before line 0
-      else !h.rangeContains(r, r.startLine - 1, qc)
+      else !q.rangeContains(r, r.startLine - 1, qc)
     }
 
   property("rangeContains: the end position (endLine, endChar) is never inside"):
     forAll(genValidRange) { r =>
-      !h.rangeContains(r, r.endLine, r.endCharacter)
+      !q.rangeContains(r, r.endLine, r.endCharacter)
     }
 
   property("rangeContains: a point strictly after the end line is never inside"):
     forAll(genValidRange, Gen.chooseNum(0, 8)) { (r, qc) =>
-      !h.rangeContains(r, r.endLine + 1, qc)
+      !q.rangeContains(r, r.endLine + 1, qc)
     }
 
   // ---------------------------------------------------------------------------
@@ -140,14 +142,14 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
   property("packageDotted: output contains no slashes"):
     forAll(Gen.listOf(Gen.alphaLowerChar).map(_.mkString)) { seg =>
       val pkg = if seg.isEmpty then "" else s"com/$seg/"
-      !h.packageDotted(pkg).contains("/")
+      !q.packageDotted(pkg).contains("/")
     }
 
   property("packageDotted: empty string yields empty string"):
-    h.packageDotted("") == ""
+    q.packageDotted("") == ""
 
   property("packageDotted: a two-segment package produces dot-separated output"):
-    h.packageDotted("com/example/") == "com.example"
+    q.packageDotted("com/example/") == "com.example"
 
   // ---------------------------------------------------------------------------
   // joinFqn
@@ -155,7 +157,7 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
 
   property("joinFqn: empty pkg yields just the name"):
     forAll(Gen.alphaStr.suchThat(_.nonEmpty)) { name =>
-      h.joinFqn("", name) == name
+      q.joinFqn("", name) == name
     }
 
   property("joinFqn: non-empty pkg is dot-separated from name"):
@@ -163,7 +165,7 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
       Gen.alphaStr.suchThat(_.nonEmpty),
       Gen.alphaStr.suchThat(_.nonEmpty)
     ) { (pkg, name) =>
-      val joined = h.joinFqn(pkg, name)
+      val joined = q.joinFqn(pkg, name)
       joined == s"$pkg.$name"
     }
 
@@ -172,7 +174,7 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
       Gen.alphaStr.suchThat(_.nonEmpty),
       Gen.alphaStr.suchThat(_.nonEmpty)
     ) { (pkg, name) =>
-      val joined = h.joinFqn(pkg, name)
+      val joined = q.joinFqn(pkg, name)
       joined.contains(pkg) && joined.contains(name)
     }
 
@@ -182,7 +184,7 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
 
   property("globMatcher(None) always returns true"):
     forAll(Gen.alphaNumStr) { s =>
-      h.globMatcher(None)(s)
+      SymbolQueries.globMatcher(None)(s)
     }
 
   property("globMatcher(Some(literal)) returns true iff the string contains the literal"):
@@ -190,7 +192,7 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
       (lit, haystack) =>
         // Only test the non-wildcard case (no '*' in pattern)
         if !lit.contains("*") then
-          val matcher = h.globMatcher(Some(lit))
+          val matcher = SymbolQueries.globMatcher(Some(lit))
           matcher(haystack) == haystack.contains(lit)
         else true
     }
@@ -250,13 +252,13 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
 
   property("linearize returns each ancestor exactly once (no duplicates) over any class DAG"):
     forAll(genClassDag) { (index, root, _) =>
-      val lin = AnalyzerHelpers(index).linearize(root)
+      val lin = SymbolQueries(index).linearize(root)
       lin.distinct == lin
     }
 
   property("linearize yields exactly the transitive parent set of the root"):
     forAll(genClassDag) { (index, root, parents) =>
-      val lin = AnalyzerHelpers(index).linearize(root)
+      val lin = SymbolQueries(index).linearize(root)
       lin.toSet == transitiveAncestors(root, parents)
     }
 
@@ -266,13 +268,13 @@ class AnalyzerHelpersPropertySuite extends munit.ScalaCheckSuite:
 
   property("rangeSpan matches the line-dominant formula (lines x10000 + character delta)"):
     forAll(genValidRange) { r =>
-      h.rangeSpan(r) == (r.endLine.toLong - r.startLine) * 10000L +
+      q.rangeSpan(r) == (r.endLine.toLong - r.startLine) * 10000L +
         (r.endCharacter.toLong - r.startCharacter)
     }
 
   property("rangeSpan is always non-negative for a well-formed range"):
     forAll(genValidRange) { r =>
-      h.rangeSpan(r) >= 0L
+      q.rangeSpan(r) >= 0L
     }
 
   // ---------------------------------------------------------------------------

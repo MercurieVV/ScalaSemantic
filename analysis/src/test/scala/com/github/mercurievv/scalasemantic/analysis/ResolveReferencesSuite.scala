@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.analysis
 
+import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolService
 import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
@@ -32,7 +33,7 @@ class ResolveReferencesSuite extends munit.FunSuite:
   private def refs(ranges: (Int, Int)*) =
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(workspace)) { backend =>
       val az = Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend)))
-      az.resolveReferences(uri, src, "Refs.scala", ranges).getOrElse(fail("no PC backend"))
+      az.symbols.resolveReferences(uri, src, "Refs.scala", ranges).getOrElse(fail("no PC backend"))
     }
 
   test("a resolved stdlib reference carries its symbol and origin") {
@@ -77,7 +78,7 @@ class ResolveReferencesSuite extends munit.FunSuite:
   test("a syntax error is reported as an error, not as zero references") {
     val broken = "object X:\n  def f(: Int = 1\n"
     val r = PresentationCompilerBackend.useCurrentJvm(workspace = Some(workspace)) { backend =>
-      Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend)))
+      Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))).symbols
         .resolveReferences(uri, broken, "Refs.scala", Seq((0, 2)))
         .getOrElse(fail("no PC backend"))
     }
@@ -89,7 +90,7 @@ class ResolveReferencesSuite extends munit.FunSuite:
     val many = (1 to 120).map(i => s"  val v$i: String = label").mkString("\n")
     val big = s"package demo\n\nobject Big:\n  val label: String = \"x\"\n$many\n"
     val r = PresentationCompilerBackend.useCurrentJvm(workspace = Some(workspace)) { backend =>
-      Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend)))
+      Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))).symbols
         .resolveReferences(uri, big, "Refs.scala", Nil)
         .getOrElse(fail("no PC backend"))
     }
@@ -123,7 +124,7 @@ class ResolveReferencesSuite extends munit.FunSuite:
     val importsFile = workspace.resolve("Imports.scala").nn
     java.nio.file.Files.writeString(importsFile, importsSrc)
     val r = PresentationCompilerBackend.useCurrentJvm(workspace = Some(workspace)) { backend =>
-      Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend)))
+      Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))).symbols
         .resolveReferences(importsFile.toUri, importsSrc, "Imports.scala", Nil)
         .getOrElse(fail("no PC backend"))
     }
@@ -166,7 +167,7 @@ class ResolveReferencesSuite extends munit.FunSuite:
     val typoFile = workspace.resolve("Typo.scala").nn
     java.nio.file.Files.writeString(typoFile, typoSrc)
     val r = PresentationCompilerBackend.useCurrentJvm(workspace = Some(workspace)) { backend =>
-      Analyzer(AnalysisContext(ranked, Some(backend)))
+      Analyzer(AnalysisContext(ranked, Some(backend))).symbols
         .resolveReferences(typoFile.toUri, typoSrc, "Typo.scala", Nil)
         .getOrElse(fail("no PC backend"))
     }
@@ -185,7 +186,7 @@ class ResolveReferencesSuite extends munit.FunSuite:
     val f = workspace.resolve(name).nn
     java.nio.file.Files.writeString(f, text)
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(workspace)) { backend =>
-      Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend)))
+      Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))).symbols
         .resolveReferences(f.toUri, text, name, Nil)
         .getOrElse(fail("no PC backend"))
     }
@@ -325,7 +326,7 @@ class ResolveReferencesSuite extends munit.FunSuite:
     val text =
       s"package demo\n\nobject Late:\n  val label: String = \"x\"\n$filler\n  def tail: String = label.trimmm\n"
     val r = refsOf("Late.scala", text)
-    assert(r.references.size >= Analyzer.MaxReferences, r.references.size.toString)
+    assert(r.references.size >= SymbolService.MaxReferences, r.references.size.toString)
     assert(r.omitted > 0, r.omitted.toString)
     val late =
       r.references.find(_.name == "trimmm").getOrElse(fail("the late hallucination was dropped"))
@@ -348,7 +349,8 @@ class ResolveReferencesSuite extends munit.FunSuite:
     java.nio.file.Files.writeString(opsFile, ops)
     val r = PresentationCompilerBackend.useCurrentJvm(workspace = Some(workspace)) { backend =>
       val az = Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend)))
-      az.resolveReferences(opsFile.toUri, ops, "Ops.scala", Seq((3, 4)))
+      az.symbols
+        .resolveReferences(opsFile.toUri, ops, "Ops.scala", Seq((3, 4)))
         .getOrElse(fail("no PC backend"))
     }
     val bad = r.references.filterNot(_.resolved)
@@ -357,7 +359,8 @@ class ResolveReferencesSuite extends munit.FunSuite:
     // the operand of a prefix operator is still checked
     val hidden = PresentationCompilerBackend.useCurrentJvm(workspace = Some(workspace)) { backend =>
       val az = Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend)))
-      az.resolveReferences(opsFile.toUri, ops, "Ops.scala", Seq((5, 6)))
+      az.symbols
+        .resolveReferences(opsFile.toUri, ops, "Ops.scala", Seq((5, 6)))
         .getOrElse(fail("no PC backend"))
     }
     assertEquals(hidden.references.filterNot(_.resolved).map(_.name), List("nowhereFlag"))

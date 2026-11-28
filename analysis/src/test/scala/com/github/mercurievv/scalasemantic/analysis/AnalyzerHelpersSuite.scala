@@ -1,6 +1,7 @@
 package com.github.mercurievv.scalasemantic.analysis
 
 import com.github.mercurievv.scalasemantic.analysis.render.TypeRenderer
+import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
@@ -16,6 +17,7 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
 
   private val emptyIndex = SemanticIndex.fromRoots(Nil)
   private val h = AnalyzerHelpers(emptyIndex)
+  private val q = SymbolQueries(emptyIndex)
   private val tr = TypeRenderer(emptyIndex)
 
   private def ref(symbol: String, args: s.Type*): s.Type =
@@ -30,13 +32,13 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
 
   test("rangeContains is inclusive at start, exclusive at end"):
     val r = s.Range(1, 2, 3, 4)
-    assert(h.rangeContains(r, 1, 2), "start boundary is contained")
-    assert(h.rangeContains(r, 2, 9), "an interior line is contained")
-    assert(h.rangeContains(r, 3, 3), "just before the end is contained")
-    assert(!h.rangeContains(r, 1, 1), "before the start char is excluded")
-    assert(!h.rangeContains(r, 0, 9), "an earlier line is excluded")
-    assert(!h.rangeContains(r, 3, 4), "the end position itself is excluded")
-    assert(!h.rangeContains(r, 4, 0), "a later line is excluded")
+    assert(q.rangeContains(r, 1, 2), "start boundary is contained")
+    assert(q.rangeContains(r, 2, 9), "an interior line is contained")
+    assert(q.rangeContains(r, 3, 3), "just before the end is contained")
+    assert(!q.rangeContains(r, 1, 1), "before the start char is excluded")
+    assert(!q.rangeContains(r, 0, 9), "an earlier line is excluded")
+    assert(!q.rangeContains(r, 3, 4), "the end position itself is excluded")
+    assert(!q.rangeContains(r, 4, 0), "a later line is excluded")
 
   // rangeSpan's line-dominant formula and non-negativity are now covered as properties in
   // AnalyzerHelpersPropertySuite over any well-formed range.
@@ -53,14 +55,14 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
     assert(!h.alreadyAscribed("val x = 1", 99), "start past end")
 
     test("packageDotted and joinFqn"):
-      assertEquals(h.packageDotted("com/foo/bar/"), "com.foo.bar")
-      assertEquals(h.packageDotted(""), "")
+      assertEquals(q.packageDotted("com/foo/bar/"), "com.foo.bar")
+      assertEquals(q.packageDotted(""), "")
       assertEquals(
-        h.typeSymbolFqn("scala/collection/immutable/List#"),
+        q.typeSymbolFqn("scala/collection/immutable/List#"),
         "scala.collection.immutable.List"
       )
-      assertEquals(h.joinFqn("", "X"), "X")
-      assertEquals(h.joinFqn("com.foo", "X"), "com.foo.X")
+      assertEquals(q.joinFqn("", "X"), "X")
+      assertEquals(q.joinFqn("com.foo", "X"), "com.foo.X")
 
     test("stripComments blanks line and block comments but preserves strings"):
       val stripped = h.stripComments(
@@ -81,19 +83,19 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
       assertEquals(stripped(5), "              val z = 2")
 
   test("globMatcher: None keeps all; literal is substring; * is wildcard"):
-    assert(h.globMatcher(None)("anything"))
-    val fooGlob = h.globMatcher(Some("Foo"))
+    assert(SymbolQueries.globMatcher(None)("anything"))
+    val fooGlob = SymbolQueries.globMatcher(Some("Foo"))
     assert(fooGlob("xFooy"))
     assert(!fooGlob("bar"))
-    val abGlob = h.globMatcher(Some("a*b"))
+    val abGlob = SymbolQueries.globMatcher(Some("a*b"))
     assert(abGlob("axxb"))
     assert(abGlob("ab"))
     assert(!abGlob("ba"))
 
   test("parentSymbol and notObject"):
-    assertEquals(h.parentSymbol(IntT), Some("scala/Int#"))
-    assertEquals(h.parentSymbol(s.SingleType(s.Type.Empty, "a/B.")), Some("a/B."))
-    assertEquals(h.parentSymbol(s.Type.Empty), None)
+    assertEquals(q.parentSymbol(IntT), Some("scala/Int#"))
+    assertEquals(q.parentSymbol(s.SingleType(s.Type.Empty, "a/B.")), Some("a/B."))
+    assertEquals(q.parentSymbol(s.Type.Empty), None)
     assert(h.notObject(IntT), "Int is not Object")
     assert(!h.notObject(ref("java/lang/Object#")), "Object is Object")
 
@@ -114,9 +116,9 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
       signature =
         s.ClassSignature(None, List(ref("a/Animal#"), ref("java/lang/Object#")), s.Type.Empty, None)
     )
-    assertEquals(h.directParents(cls), List("a/Animal#", "java/lang/Object#"))
+    assertEquals(q.directParents(cls), List("a/Animal#", "java/lang/Object#"))
     val notClass = s.SymbolInformation(symbol = "a/x.", signature = s.NoSignature)
-    assertEquals(h.directParents(notClass), Nil)
+    assertEquals(q.directParents(notClass), Nil)
 
   // --- helpers that read a small in-memory index ---------------------------
 
@@ -153,6 +155,7 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
       )
     )
   private val hi = AnalyzerHelpers(idx)
+  private val qi = SymbolQueries(idx)
 
   test("includeInOutline keeps named class/field, drops <init> and non-outline kinds"):
     assert(hi.includeInOutline("a/Dog#"), "class")
@@ -162,13 +165,13 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
     assert(!hi.includeInOutline("a/Missing#"), "unknown symbol excluded")
 
   test("kindName returns the kind or UNKNOWN"):
-    assertEquals(hi.kindName("a/Dog#"), SymbolKind.Class)
-    assertEquals(hi.kindName("a/Missing#"), SymbolKind.Unknown)
+    assertEquals(qi.kindName("a/Dog#"), SymbolKind.Class)
+    assertEquals(qi.kindName("a/Missing#"), SymbolKind.Unknown)
 
   test("linearize and knownSubtypes walk the parent relation"):
-    assertEquals(hi.linearize("a/Dog#"), List("a/Animal#"))
-    assertEquals(hi.knownSubtypes("a/Animal#"), List("a/Dog#"))
-    assertEquals(hi.directParents(dogInfo), List("a/Animal#"))
+    assertEquals(qi.linearize("a/Dog#"), List("a/Animal#"))
+    assertEquals(qi.knownSubtypes("a/Animal#"), List("a/Dog#"))
+    assertEquals(qi.directParents(dogInfo), List("a/Animal#"))
 
   // --- more alreadyAscribed / rangeContains boundaries ----------------------
 
@@ -179,7 +182,7 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
 
   test("rangeContains: a char past the start on the start line, before the end, is inside"):
     val r = s.Range(1, 2, 3, 4)
-    assert(h.rangeContains(r, 1, 5), "same line as start, char beyond startCharacter -> contained")
+    assert(q.rangeContains(r, 1, 5), "same line as start, char beyond startCharacter -> contained")
 
   // --- localTypeText --------------------------------------------------------
 
@@ -258,7 +261,7 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
         )
       )
     )
-    val lin = AnalyzerHelpers(dia).linearize("d/A#")
+    val lin = SymbolQueries(dia).linearize("d/A#")
     assertEquals(lin.distinct, lin, s"no duplicate ancestors: $lin")
     assertEquals(lin.toSet, Set("d/B#", "d/C#", "d/D#"))
 
@@ -312,7 +315,7 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
       )
     )
     // the produced type is the interface Show, not the synthetic self-class foo
-    assertEquals(wh.parentSymbol(wh.producedType(givenDef)), Some("gw/Show#"))
+    assertEquals(q.parentSymbol(wh.producedType(givenDef)), Some("gw/Show#"))
     assertEquals(wh.implicitsProducing("gw/Show#").map(_.symbol), List("gw/foo()."))
 
   // --- renderTypeSignature ---------------------------------------------------
@@ -397,21 +400,21 @@ class AnalyzerHelpersSuite extends munit.FunSuite:
     assertEquals(h.originalText(None, TotalLines, Map.empty), "")
 
   test("editDistanceWithin reports the distance, not just the verdict"):
-    assertEquals(AnalyzerHelpers.editDistanceWithin("trim", "trimm", 2), Some(1))
-    assertEquals(AnalyzerHelpers.editDistanceWithin("Symbol", "symbolz", 2), Some(2))
-    assertEquals(AnalyzerHelpers.editDistanceWithin("trim", "wholly", 2), None)
+    assertEquals(SymbolQueries.editDistanceWithin("trim", "trimm", 2), Some(1))
+    assertEquals(SymbolQueries.editDistanceWithin("Symbol", "symbolz", 2), Some(2))
+    assertEquals(SymbolQueries.editDistanceWithin("trim", "wholly", 2), None)
     // Equal names are distance 0; the length prefilter must not reject an exact match.
-    assertEquals(AnalyzerHelpers.editDistanceWithin("trim", "trim", 2), Some(0))
+    assertEquals(SymbolQueries.editDistanceWithin("trim", "trim", 2), Some(0))
     // Distance 3 (three substitutions) is past the bound even at equal length.
-    assertEquals(AnalyzerHelpers.editDistanceWithin("abcdef", "abcxyz", 2), None)
+    assertEquals(SymbolQueries.editDistanceWithin("abcdef", "abcxyz", 2), None)
 
   test("the charMask prefilter never rejects a real near-miss"):
     // It is a necessary condition only — it may admit something the DP then rejects, but it must
     // never reject a pair the DP would have accepted, or a suggestion would silently go missing.
     val words = List("trim", "trimm", "symbol", "symbolz", "Symbol", "label", "labell", "nope")
-    for a <- words; b <- words if AnalyzerHelpers.editDistanceWithin(a, b, 2).isDefined do
+    for a <- words; b <- words if SymbolQueries.editDistanceWithin(a, b, 2).isDefined do
       assert(
-        AnalyzerHelpers.maskWithin(AnalyzerHelpers.charMask(a), AnalyzerHelpers.charMask(b), 2),
+        SymbolQueries.maskWithin(SymbolQueries.charMask(a), SymbolQueries.charMask(b), 2),
         s"$a / $b"
       )
 

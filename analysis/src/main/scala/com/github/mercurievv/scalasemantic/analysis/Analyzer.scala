@@ -2,6 +2,8 @@ package com.github.mercurievv.scalasemantic.analysis
 
 import com.github.mercurievv.scalasemantic.analysis.graph.StructureMetrics
 import com.github.mercurievv.scalasemantic.analysis.render.TypeRenderer
+import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
+import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolService
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.model.InputTypes.*
 import stainless.annotation.pure
@@ -19,9 +21,10 @@ import scala.meta.internal.semanticdb as s
   *
   * Everything it reads is its [[AnalysisContext]]; [[withBuffer]] / [[bufferOnly]] return a new
   * analyzer over a new context, so every query sees the buffer. Type and signature rendering lives
-  * in [[render.TypeRenderer]]; the remaining stateless query primitives (symbol/scope/package
-  * lookups, glob predicates, implicit resolution) live in [[AnalyzerHelpers]]; the methods here
-  * orchestrate them into tool results.
+  * in [[render.TypeRenderer]]; the symbol tools in [[symbols.SymbolService]] (reached as
+  * [[symbols]]) over [[symbols.SymbolQueries]]; the remaining stateless primitives (source
+  * annotation, implicit resolution) live in [[AnalyzerHelpers]]; the methods here orchestrate them
+  * into tool results.
   */
 final class Analyzer(val ctx: AnalysisContext):
 
@@ -38,6 +41,11 @@ final class Analyzer(val ctx: AnalysisContext):
 
   private val tr = TypeRenderer(index)
 
+  private val sq = SymbolQueries(index)
+
+  /** Symbol lookup, usages, signatures, hierarchy, members and name resolution. */
+  lazy val symbols: SymbolService = SymbolService(ctx)
+
   private def localsOf(doc: s.TextDocument): Map[String, s.SymbolInformation] =
     doc.symbols.iterator.filter(si => index.isLocal(si.symbol)).map(si => si.symbol -> si).toMap
 
@@ -50,11 +58,6 @@ final class Analyzer(val ctx: AnalysisContext):
     * compiled/indexed" from "compiled but nothing matched" without running the query.
     */
   def isDocumentIndexed(uri: DocumentUri): Boolean = index.document(uri.value).isDefined
-
-  /** True when the index holds a `SymbolInformation` for `symbol` (any kind) — for callers that
-    * need to tell "wrong kind of symbol" apart from "no such symbol at all".
-    */
-  def hasSymbol(symbol: String): Boolean = index.info(symbol).isDefined
 
   /** An analyzer whose index has `code` (the live contents of the file at `fileUri`) overlaid via
     * the presentation compiler, the overlaid document keyed by `docUri` so it replaces the matching
@@ -149,7 +152,7 @@ final class Analyzer(val ctx: AnalysisContext):
       limit: PositiveInt,
       pathFilter: Option[String] = None
   ): List[(SymbolStructure, DimensionMetrics)] =
-    val keepModule = h.globMatcher(pathFilter.filter(_.nonEmpty))
+    val keepModule = SymbolQueries.globMatcher(pathFilter.filter(_.nonEmpty))
     structureResult.symbols
       .filter(sym => keepModule(sym.module))
       .map(sym => sym -> selectedMetrics(sym, dimension))
@@ -212,7 +215,7 @@ final class Analyzer(val ctx: AnalysisContext):
         OutlineEntry(
           sym,
           index.displayName(sym),
-          h.kindName(sym),
+          sq.kindName(sym),
           line,
           outlineSignature(sym),
           kids.map((c, l) => build(c, l))
@@ -253,7 +256,7 @@ final class Analyzer(val ctx: AnalysisContext):
   private def outlineSignature(symbol: String): String =
     index.info(symbol).map(_.signature) match
       case Some(_: s.MethodSignature) =>
-        methodSignatureOf(symbol).map(_.rendered).getOrElse("")
+        symbols.methodSignatureOf(symbol).map(_.rendered).getOrElse("")
       case Some(v: s.ValueSignature) => s": ${tr.renderType(v.tpe)}"
       case Some(t: s.TypeSignature)  => tr.renderTypeSignature(t)
       case _                         => ""
@@ -277,7 +280,7 @@ final class Analyzer(val ctx: AnalysisContext):
     */
   def symbolDefinitionRange(sym: String): Option[(DocumentUri, SourceRange)] =
     for
-      uriStr <- h.definitionUri(sym)
+      uriStr <- sq.definitionUri(sym)
       uri <- DocumentUri.from(uriStr).toOption
       entries <- outline(uri)
       (startLine, endLineExclusive) <- outlineSpan(entries, sym)
@@ -336,7 +339,7 @@ final class Analyzer(val ctx: AnalysisContext):
   ): Option[(String, SourceRange)] =
     val atCursor =
       for
-        hit <- typeAtPosition(uri, position)
+        hit <- symbols.typeAtPosition(uri, position)
         (defUri, range) <- symbolDefinitionRange(hit.symbol)
         if defUri.value == uri.value && range.startLine <= position.lineValue &&
           position.lineValue < range.endLine
@@ -430,7 +433,7 @@ final class Analyzer(val ctx: AnalysisContext):
         .filterNot(s => skipped.contains(s) || s.startsWith("java/lang/"))
         .toList
         .distinct
-        .map(s => index.displayName(s) -> h.typeSymbolFqn(s))
+        .map(s => index.displayName(s) -> sq.typeSymbolFqn(s))
         .filter((name, _) => name.nonEmpty && name != "Int" && name != "String")
         .distinct
         .sortBy(_._1)
@@ -695,7 +698,7 @@ final class Analyzer(val ctx: AnalysisContext):
     // `<init>`, not on the class symbol, so renaming the class alone would emit a plan that
     // compiles to nothing. Only the members that are *spelled* with the type's name are folded
     // in — `copy`/`apply`/accessors keep their own names and must not be rewritten.
-    val renameTargets = sym :: h
+    val renameTargets = sym :: sq
       .relatedProductSymbols(sym)
       .collect { case ("companion" | "constructors", related) => related }
     val edits = renameTargets
@@ -791,17 +794,17 @@ final class Analyzer(val ctx: AnalysisContext):
     val name = index.displayName(sym)
     val fromOwner = index.owner(sym)
     val toOwner = newOwner.value
-    val fromFqn = h.joinFqn(h.packageDotted(fromOwner), name)
-    val toFqn = h.joinFqn(h.packageDotted(toOwner), name)
+    val fromFqn = sq.joinFqn(sq.packageDotted(fromOwner), name)
+    val toFqn = sq.joinFqn(sq.packageDotted(toOwner), name)
     val occs = index.occurrencesOf(sym)
     val defLoc = occs.collectFirst:
       case (uri, occ) if occ.role == s.SymbolOccurrence.Role.DEFINITION =>
-        h.location(uri, occ.range)
+        sq.location(uri, occ.range)
     val defUri = defLoc.map(_.uri)
     val references = occs
       .collect:
         case (uri, occ) if occ.role == s.SymbolOccurrence.Role.REFERENCE =>
-          h.location(uri, occ.range)
+          sq.location(uri, occ.range)
       .distinct
       .toList
     // One import edit per referencing file, decided by that file's own package.
@@ -810,7 +813,7 @@ final class Analyzer(val ctx: AnalysisContext):
       .distinct
       .filterNot(defUri.contains) // the definition's file moves with it
       .flatMap { uri =>
-        val pkg = h.documentPackage(uri)
+        val pkg = sq.documentPackage(uri)
         pkg match
           case p if p.contains(toOwner)   => None // already in the destination package
           case p if p.contains(fromOwner) => Some(MoveImport(uri, "", toFqn))
@@ -819,7 +822,7 @@ final class Analyzer(val ctx: AnalysisContext):
     MovePlan(
       sym,
       name,
-      h.kindName(sym),
+      sq.kindName(sym),
       fromOwner,
       toOwner,
       fromFqn,
@@ -848,7 +851,7 @@ final class Analyzer(val ctx: AnalysisContext):
     val name = methodName.value
     index.document(docUri).map { doc =>
       val locals = localsOf(doc)
-      val h = AnalyzerHelpers(index, locals)
+      val sq = SymbolQueries(index, locals)
       val tr = TypeRenderer(index, locals)
       def inSelection(r: s.Range): Boolean =
         range.contains(r.startLine, r.startCharacter, r.endLine, r.endCharacter)
@@ -872,7 +875,7 @@ final class Analyzer(val ctx: AnalysisContext):
         .sortBy(o => o.range.map(r => (r.startLine, r.startCharacter)).getOrElse((0, 0)))
         .map(_.symbol)
         .distinct
-        .map(sym => ExtractBinding(h.localName(sym), tr.localTypeText(sym)))
+        .map(sym => ExtractBinding(sq.localName(sym), tr.localTypeText(sym)))
 
       // Returns: locals DEFINED inside the selection that are still READ after it.
       val readAfter = occ.iterator
@@ -886,14 +889,14 @@ final class Analyzer(val ctx: AnalysisContext):
         .sortBy(o => o.range.map(r => (r.startLine, r.startCharacter)).getOrElse((0, 0)))
         .map(_.symbol)
         .distinct
-        .map(sym => ExtractBinding(h.localName(sym), tr.localTypeText(sym)))
+        .map(sym => ExtractBinding(sq.localName(sym), tr.localTypeText(sym)))
 
       // The method the selection sits in: nearest preceding method definition in the file.
       val enclosing = occ
         .filter(o => o.role == s.SymbolOccurrence.Role.DEFINITION && index.isMethod(o.symbol))
         .filter(o => o.range.exists(r => range.start.atOrAfter(r.startLine, r.startCharacter)))
         .maxByOption(o => o.range.map(r => (r.startLine, r.startCharacter)).getOrElse((0, 0)))
-        .map(o => h.symbolRef(o.symbol))
+        .map(o => sq.symbolRef(o.symbol))
 
       val returnType = returns match
         case Nil      => "Unit"
@@ -924,459 +927,6 @@ final class Analyzer(val ctx: AnalysisContext):
       )
     }
 
-  // --- find-symbol ----------------------------------------------------------
-
-  /** Find global symbols whose display name matches `query` (case-insensitive), ranked exact >
-    * prefix > substring. This bridges a plain name (e.g. "Animal") to the SemanticDB symbol string
-    * the other tools require — without it, callers cannot discover symbols at all. Parameters, type
-    * parameters, self-params and constructors are excluded as they are never query targets.
-    */
-  def findSymbol(
-      query: String,
-      limit: PositiveInt = PositiveInt.DefaultLimit,
-      exact: Boolean = false,
-      kind: Option[String] = None,
-      pathFilter: Option[String] = None
-  ): List[SymbolRef] =
-    val q = query.toLowerCase
-    val wantedKind = kind.map(_.toUpperCase)
-    val keepPath = h.bySymbolPath(pathFilter)
-    index.symbols.values.iterator
-      .filter(si => index.isGlobal(si.symbol))
-      .filter(si => !findSymbolExcludedKinds.contains(si.kind))
-      .filter(si => si.displayName.nonEmpty && si.displayName != "<init>")
-      .filter { si =>
-        val n = si.displayName.toLowerCase
-        if exact then n == q else n.contains(q)
-      }
-      .filter(si => wantedKind.forall(k => si.kind.toString.toUpperCase == k))
-      .filter(si => keepPath(si.symbol))
-      .toList
-      .sortBy { si =>
-        val n = si.displayName.toLowerCase
-        val rank = if n == q then 0 else if n.startsWith(q) then 1 else 2
-        (rank, si.displayName.length, si.symbol)
-      }
-      .take(limit.value)
-      .map(si => h.symbolRef(si.symbol))
-
-  private val findSymbolExcludedKinds: Set[s.SymbolInformation.Kind] = Set(
-    s.SymbolInformation.Kind.PARAMETER,
-    s.SymbolInformation.Kind.TYPE_PARAMETER,
-    s.SymbolInformation.Kind.SELF_PARAMETER
-  )
-
-  // --- find-usages ----------------------------------------------------------
-
-  /** Every occurrence of `symbol` across all indexed documents, split into definitions and
-    * references. This is inherently cross-file: occurrences are scanned over the whole index.
-    *
-    * `pathFilter`, when given, keeps only occurrences whose document uri matches the glob (`*` =
-    * any chars, unanchored substring match) — e.g. "core" + star, or star + "compat" + star.
-    * `referenceCount` reflects the filtered set.
-    */
-  def findUsages(
-      symbol: SemanticDbSymbol,
-      pathFilter: Option[String] = None,
-      relatedKinds: Option[Set[String]] = None
-  ): UsagesResult =
-    val sym = symbol.value
-    val keep = h.globMatcher(pathFilter)
-    val located = index
-      .occurrencesOf(sym)
-      .collect:
-        case (uri, occ) if keep(uri) =>
-          occ.role -> h.location(uri, occ.range)
-    val defs =
-      located.collect { case (s.SymbolOccurrence.Role.DEFINITION, loc) => loc }.distinct.toList
-    val refs =
-      located.collect { case (s.SymbolOccurrence.Role.REFERENCE, loc) => loc }.distinct.toList
-    UsagesResult(
-      sym,
-      index.displayName(sym),
-      defs,
-      refs,
-      related = relatedUsages(sym, keep, relatedKinds)
-    )
-
-  /** Usages of the members generated for a product record, grouped by how each relates to the
-    * queried symbol. Empty for anything that is not case-like, which keeps every non-record result
-    * byte-identical to what it was before related expansion existed.
-    *
-    * On by default because the alternative is worse: `find_usages` on a case class otherwise
-    * returns only type references and silently omits every construction site, which reads as a
-    * complete, compiler-backed answer.
-    */
-  private def relatedUsages(
-      sym: String,
-      keep: String => Boolean,
-      relatedKinds: Option[Set[String]]
-  ): List[RelatedUsageGroup] =
-    val want: String => Boolean = kind => relatedKinds.forall(_.contains(kind))
-    h.relatedProductSymbols(sym)
-      .filter((kind, _) => want(kind))
-      .flatMap { (kind, related) =>
-        val locs = index
-          .occurrencesOf(related)
-          .collect { case (uri, occ) if keep(uri) => h.location(uri, occ.range) }
-          .distinct
-          .toList
-        Option.when(locs.nonEmpty)(RelatedUsageGroup(kind, related, locs))
-      }
-
-  // --- method-signature -----------------------------------------------------
-
-  /** Full method signature including type parameters and (implicit) parameter lists. */
-  def methodSignature(symbol: MethodSymbol): Option[MethodSignature] =
-    methodSignatureOf(symbol.value)
-
-  /** Full signature of a term that is a `def`, `val` or `var` — the union `method_signature`
-    * accepts, since a caller pointing at an identifier with a symbol often does not know (or care)
-    * which keyword declared it. A method renders exactly as [[methodSignature]]; a value renders
-    * its resolved type as `val <name>: <T>` (or `var` / `lazy val`, from the symbol's property
-    * flags) with empty type-parameter/parameter lists, so the result's wire shape matches a
-    * method's.
-    */
-  def methodOrTermSignature(symbol: MethodOrTermSymbol): Option[MethodSignature] =
-    methodSignatureOf(symbol.value)
-
-  private def methodSignatureOf(sym: String): Option[MethodSignature] =
-    index.info(sym).flatMap { info =>
-      val name = index.displayName(sym)
-      info.signature match
-        case m: s.MethodSignature =>
-          val tparams = tr.scopeInfos(m.typeParameters).map(_.displayName).toList
-          val plists = m.parameterLists.map { scope =>
-            val params = tr
-              .scopeInfos(Some(scope))
-              .map { p =>
-                Parameter(p.displayName, tr.renderType(tr.valueType(p)), tr.isImplicit(p))
-              }
-              .toList
-            ParameterList(params, params.nonEmpty && params.forall(_.isImplicit))
-          }.toList
-          val ret = tr.renderType(m.returnType)
-          Some(
-            MethodSignature(
-              sym,
-              name,
-              tparams,
-              plists,
-              ret,
-              tr.renderMethod(name, tparams, plists, ret)
-            )
-          )
-        case v: s.ValueSignature =>
-          val props = info.properties
-          val keyword =
-            if (props & s.SymbolInformation.Property.VAR.value) != 0 then "var"
-            else if (props & s.SymbolInformation.Property.LAZY.value) != 0 then "lazy val"
-            else "val"
-          val tpe = tr.renderType(v.tpe)
-          Some(MethodSignature(sym, name, Nil, Nil, tpe, s"$keyword $name: $tpe"))
-        case _ => None
-    }
-
-  // --- class-hierarchy ------------------------------------------------------
-
-  /** Parents, transitive linearization, and known subtypes (the latter is something Metals cannot
-    * answer directly — it requires scanning every type in the index).
-    *
-    * `pathFilter`, when given, keeps only related types whose own definition uri matches the glob
-    * (`*` = any chars, substring match) — scoping each list (parents, linearization, subtypes) to a
-    * subdirectory.
-    */
-  def classHierarchy(
-      symbol: TypeSymbol,
-      pathFilter: Option[String] = None
-  ): Option[ClassHierarchy] =
-    val sym = symbol.value
-    val keep = h.bySymbolPath(pathFilter)
-    index.info(sym).map(_.signature).collect { case c: s.ClassSignature =>
-      val parents = c.parents.flatMap(h.parentSymbol).filter(keep).map(h.symbolRef).toList
-      ClassHierarchy(
-        sym,
-        index.displayName(sym),
-        parents,
-        h.linearize(sym).filter(keep).map(h.symbolRef),
-        h.knownSubtypes(sym).filter(keep).map(h.symbolRef)
-      )
-    }
-
-  // --- find-overloads -------------------------------------------------------
-
-  /** All methods sharing the owner and simple name of `symbol` (overloads differ only by the `(+N)`
-    * disambiguator in their symbol string), plus same-named methods declared in the owner's
-    * ancestor types (walked via [[AnalyzerHelpers.linearize]]) so the caller also sees inherited
-    * overloads. Works given any one of the overloads.
-    */
-  def findOverloads(symbol: MethodSymbol): OverloadsResult =
-    val sym = symbol.value
-    val name = index.displayName(sym)
-    val own = index.owner(sym)
-    val overloads = index.symbols.values
-      .collect:
-        case si
-            if index
-              .isMethod(si.symbol) && index.owner(si.symbol) == own && si.displayName == name =>
-          si.symbol
-      .toList
-      .sorted
-      .flatMap(methodSignatureOf)
-    val inheritedOverloads = h
-      .linearize(own)
-      .flatMap { ancestor =>
-        h.declarationSymbols(ancestor)
-          .filter(m => index.isMethod(m) && index.displayName(m) == name)
-          .sorted
-          .flatMap(methodSignatureOf)
-          .map(ms => ms.copy(rendered = s"${ms.rendered}  (from ${index.displayName(ancestor)})"))
-      }
-    OverloadsResult(name, overloads, inheritedOverloads)
-
-  // --- trait-vs-local members -----------------------------------------------
-
-  /** Members declared directly on a class/trait versus those inherited from its linearization. An
-    * inherited member that is re-declared locally (overridden) is reported only as declared.
-    *
-    * `pathFilter`, when given, keeps only members whose own definition uri matches the glob (`*` =
-    * any chars, substring match) — e.g. to drop members inherited from types outside a module.
-    */
-  def members(symbol: TypeSymbol, pathFilter: Option[String] = None): Option[MembersResult] =
-    val sym = symbol.value
-    val keep = h.bySymbolPath(pathFilter)
-    index.info(sym).map(_.signature).collect { case _: s.ClassSignature =>
-      val declared = h.declarationSymbols(sym).filter(keep).map(h.memberInfo(_, sym))
-      val declaredNames = declared.map(_.displayName).toSet
-      val inherited = h
-        .linearize(sym)
-        .flatMap(parent => h.declarationSymbols(parent).map(h.memberInfo(_, parent)))
-        .filterNot(m => declaredNames.contains(m.displayName))
-        .filter(m => keep(m.symbol))
-        .distinctBy(_.displayName)
-      MembersResult(sym, index.displayName(sym), declared, inherited)
-    }
-
-  // --- type-at-position -----------------------------------------------------
-
-  /** The most specific symbol whose occurrence range covers the given 0-based position. */
-  @pure
-  def typeAtPosition(uri: DocumentUri, position: SourcePosition): Option[TypeAtPosition] =
-    val docUri = uri.value
-    index
-      .document(docUri)
-      .toSeq
-      .flatMap(_.occurrences)
-      .filter(occ =>
-        occ.range.exists(h.rangeContains(_, position.lineValue, position.characterValue))
-      )
-      .minByOption(occ => occ.range.map(h.rangeSpan).getOrElse(Long.MaxValue))
-      .map { occ =>
-        TypeAtPosition(
-          h.location(docUri, occ.range),
-          occ.symbol,
-          index.displayName(occ.symbol),
-          tr.typeString(occ.symbol)
-        )
-      }
-      .ensuring(res => res.forall(_.location.uri == uri.value))
-
-  // --- resolve-references ---------------------------------------------------
-
-  /** Every name the given `ranges` of `code` mention (0-based, end exclusive; empty = whole file),
-    * each resolved against the presentation compiler's regenerated view of the buffer and this
-    * index (spec 2026-09-24-diff-scoped-verification-design §1). Two sources are joined: scalameta
-    * gives EVERY name token, the PC gives an occurrence per name it RESOLVED — so a token with no
-    * occurrence over it is exactly a name the compiler could not resolve, which neither source can
-    * say on its own. `None` when there is no PC backend for `docUri`.
-    *
-    * CASCADES: one mistake can unresolve more than one name, because the compiler stops emitting
-    * occurrences for the sub-trees it could not type. `f(param = 1, nope = 2)` reports `param`
-    * beside `nope`, and `List(1).mapp(_ + 1)` reports the `+` inside the lambda beside `mapp`. A
-    * caller counting hallucinations must therefore treat the rows of one expression as ONE finding,
-    * not as several — the row set is evidence about a position, not a tally.
-    */
-  def resolveReferences(
-      fileUri: URI,
-      code: String,
-      docUri: String,
-      ranges: Seq[(Int, Int)]
-  ): Option[FileReferences] =
-    bufferOnly(fileUri, code, docUri).map { buffer =>
-      NameTokens.in(code, ranges) match
-        case None =>
-          FileReferences(docUri, Nil, 0, Some("the file does not parse"))
-        case Some(tokens) =>
-          val occurrences = buffer.documentOccurrences(docUri)
-          val bufferSymbols = buffer.documentSymbols(docUri)
-          // Merged (not rebuilt) per call, and lazily: the index half is computed once per
-          // Analyzer, and the merge is only worth paying for when some name failed to resolve.
-          lazy val candidates = suggestionCandidates(occurrences)
-          val rows = tokens.map { t =>
-            // Smallest covering occurrence, exactly as [[typeAtPosition]] picks one: an enclosing
-            // occurrence (a select's qualifier, a synthetic apply) must never stand in for the name.
-            val covering = occurrences
-              .filter(occ => occ.range.exists(r => h.rangeContains(r, t.line, t.character)))
-              .minByOption(occ => occ.range.map(h.rangeSpan).getOrElse(Long.MaxValue))
-              .filter(_.symbol.nonEmpty)
-            covering match
-              case Some(occ) if index.isLocal(occ.symbol) =>
-                // A local (a parameter, a local val) resolves but has no global symbol; it is not
-                // a hallucination and must not be reported as one.
-                Reference(
-                  t.line,
-                  t.character,
-                  t.name,
-                  t.kind,
-                  t.role,
-                  resolved = true,
-                  Some(occ.symbol),
-                  Some("project"),
-                  Nil
-                )
-              case Some(occ) =>
-                Reference(
-                  t.line,
-                  t.character,
-                  t.name,
-                  t.kind,
-                  t.role,
-                  resolved = true,
-                  Some(occ.symbol),
-                  Some(originOf(occ.symbol, bufferSymbols)),
-                  Nil
-                )
-              case None =>
-                Reference(
-                  t.line,
-                  t.character,
-                  t.name,
-                  t.kind,
-                  t.role,
-                  resolved = false,
-                  None,
-                  None,
-                  suggestionsFor(t.name, candidates)
-                )
-          }
-          // The bound NEVER drops an unresolved row: those are the only rows a caller acts on, and
-          // dropping one in source order (the previous behaviour) silently hides a hallucination
-          // behind 200 resolved names — two 40-line ranges over a real file already reach the cap.
-          // Unresolved rows are kept whatever their number; resolved ones fill what is left, in
-          // source order, and `omitted` counts only resolved rows that did not fit.
-          val unresolvedCount = rows.count(!_.resolved)
-          val resolvedBudget = math.max(0, Analyzer.MaxReferences - unresolvedCount)
-          val keptResolved = rows.iterator.zipWithIndex
-            .filter(_._1.resolved)
-            .take(resolvedBudget)
-            .map(_._2)
-            .toSet
-          val kept = rows.zipWithIndex.collect {
-            case (row, i) if !row.resolved || keptResolved.contains(i) => row
-          }
-          FileReferences(docUri, kept, math.max(0, rows.size - kept.size), None)
-    }
-
-  /** The occurrences of one document of THIS analyzer's index. For a [[bufferOnly]] analyzer that
-    * is the presentation compiler's regenerated document and nothing else, which is what
-    * [[resolveReferences]] joins against.
-    */
-  private def documentOccurrences(uri: String): Seq[s.SymbolOccurrence] =
-    index.document(uri).toSeq.flatMap(_.occurrences)
-
-  /** The symbols one document of THIS analyzer's index DEFINES (not the ones it mentions). */
-  private def documentSymbols(uri: String): Set[String] =
-    index.document(uri).toSeq.flatMap(_.symbols).map(_.symbol).toSet
-
-  /** `stdlib` for the Scala and Java namespaces, `project` when the symbol is defined by this index
-    * or by the buffer under analysis, `classpath` for everything else. The harness's policy reads
-    * this; the tool itself has no policy.
-    *
-    * `bufferSymbols` is not an optimisation but a correctness fix: the file being analysed is
-    * usually NOT in the index (that is the whole point of asking the presentation compiler), so
-    * without it every name the file itself defines would be labelled `classpath` — contradicting
-    * the `project` already given to locals. An enclosing prefix counts too, so the file's own
-    * package (`demo/`, which no document lists among its `symbols`) is `project` as well.
-    */
-  private def originOf(symbol: String, bufferSymbols: Set[String]): String =
-    if symbol.startsWith("scala/") || symbol.startsWith("java/") then "stdlib"
-    else if h.definitionUri(symbol).isDefined then "project"
-    else if bufferSymbols.exists(_.startsWith(symbol)) then "project"
-    else "classpath"
-
-  /** Every global symbol of THIS index that a near-miss may be drawn from, paired with its display
-    * name and that name's [[AnalyzerHelpers.charMask]], bucketed by the name's length. All three
-    * are the fix for a per-name cost: the display name and the mask are resolved ONCE here instead
-    * of once per candidate per unresolved name, the buckets mean a name of length n only ever
-    * visits candidates of length n±2 (any greater difference already exceeds the edit bound), and
-    * the mask rejects most of what survives that without running the DP. Computed once per
-    * Analyzer, so a caller sweeping a batch of files pays for it once, not once per file.
-    */
-  private lazy val indexCandidates: Map[Int, Vector[Analyzer.Candidate]] =
-    candidatesOf(index.symbols.keysIterator)
-
-  private def candidatesOf(symbols: Iterator[String]): Map[Int, Vector[Analyzer.Candidate]] =
-    symbols
-      .filter(isSuggestable)
-      .map { symbol =>
-        val displayName = index.displayName(symbol)
-        Analyzer.Candidate(symbol, displayName, AnalyzerHelpers.charMask(displayName))
-      }
-      .toVector
-      .distinct
-      .groupBy(_.displayName.length)
-
-  /** Whether a symbol is worth offering as a near-miss. Parameters (`(x)`), type parameters (`[T]`)
-    * and packages (`foo/`) are excluded: no one writes a typo of a package segment or of someone
-    * else's parameter name, and because such descriptors are short and numerous they crowd the real
-    * candidate out of a three-row answer (`symbolz` used to suggest three unrelated `(symbol)`
-    * parameters). `build_/` is the build file's own synthetic namespace, never something a source
-    * file meant to mention.
-    */
-  private def isSuggestable(symbol: String): Boolean =
-    index.isGlobal(symbol) && !symbol.startsWith("build_/") &&
-      !symbol.endsWith("/") && !symbol.endsWith(")") && !symbol.endsWith("]")
-
-  /** [[indexCandidates]] plus every global symbol the buffer document MENTIONS. The second half is
-    * what makes a typo of a member the buffer already uses correctly elsewhere (`label.trim` above,
-    * `label.trimm` here) suggestible at all — `java/lang/String#trim().` is defined by no project
-    * document, so the index alone would never offer it.
-    */
-  private def suggestionCandidates(
-      occurrences: Seq[s.SymbolOccurrence]
-  ): Map[Int, Vector[Analyzer.Candidate]] =
-    candidatesOf(occurrences.iterator.map(_.symbol)).foldLeft(indexCandidates) {
-      case (acc, (length, extra)) =>
-        acc.updated(length, (acc.getOrElse(length, Vector.empty) ++ extra).distinct)
-    }
-
-  /** Deterministic near-misses for a name that did not resolve, CLOSEST FIRST: the edit distance
-    * ranks, the symbol only breaks ties, so the answer is stable across runs without letting the
-    * alphabet decide. Ranking is the point — sorting by symbol alone buried `trim` behind
-    * `java/time/` for `trimm`. Names shorter than three characters are not worth guessing about; at
-    * that length everything is within distance two of everything.
-    */
-  private def suggestionsFor(
-      name: String,
-      candidates: Map[Int, Vector[Analyzer.Candidate]]
-  ): List[String] =
-    if name.length < Analyzer.MinSuggestableLength then Nil
-    else
-      val mask = AnalyzerHelpers.charMask(name)
-      (name.length - Analyzer.MaxEditDistance to name.length + Analyzer.MaxEditDistance).iterator
-        .flatMap(length => candidates.getOrElse(length, Vector.empty))
-        .filter(c => AnalyzerHelpers.maskWithin(c.mask, mask, Analyzer.MaxEditDistance))
-        .flatMap(c =>
-          AnalyzerHelpers
-            .editDistanceWithin(c.displayName, name, Analyzer.MaxEditDistance)
-            .map(distance => (distance, c.symbol))
-        )
-        .toVector
-        .sorted
-        .map((_, symbol) => symbol)
-        .take(Analyzer.MaxSuggestions)
-        .toList
-
   // --- resolve-implicits ----------------------------------------------------
 
   /** Implicit/given instances in the index that produce the given type (by symbol). For a `given`
@@ -1388,7 +938,7 @@ final class Analyzer(val ctx: AnalysisContext):
     val sym = typeSymbol.value
     val candidates = h.implicitsProducing(sym).map { si =>
       ImplicitCandidate(
-        h.symbolRef(si.symbol),
+        sq.symbolRef(si.symbol),
         tr.renderType(h.producedType(si)),
         fromExplicitImport = false
       )
@@ -1426,7 +976,7 @@ final class Analyzer(val ctx: AnalysisContext):
             val produced = h.implicitsProducing(tpe)
             val newSteps = produced.map { si =>
               val deps = h.implicitDependencyHeads(si)
-              ImplicitChainStep(h.symbolRef(si.symbol), tr.renderType(h.producedType(si)), deps)
+              ImplicitChainStep(sq.symbolRef(si.symbol), tr.renderType(h.producedType(si)), deps)
             }
             val nextTypes = produced.flatMap(h.implicitDependencyHeads)
             loop(rest ::: nextTypes, tpe :: seenTypes, steps ::: newSteps)
@@ -1505,7 +1055,7 @@ final class Analyzer(val ctx: AnalysisContext):
         }
         val renderedCandidates = candidates.map { (si, _) =>
           ImplicitCandidate(
-            h.symbolRef(si.symbol),
+            sq.symbolRef(si.symbol),
             tr.renderType(h.producedType(si)),
             fromExplicitImport = false
           )
@@ -1517,7 +1067,7 @@ final class Analyzer(val ctx: AnalysisContext):
             }
             ImplicitTree(
               targetText,
-              Some(h.symbolRef(si.symbol)),
+              Some(sq.symbolRef(si.symbol)),
               renderedCandidates,
               children,
               ambiguous = false,
@@ -1561,10 +1111,10 @@ final class Analyzer(val ctx: AnalysisContext):
       .zip(nodes.drop(1))
       .flatMap { (a, b) =>
         adjacency.getOrElse(a, Nil).find(_._1 == b).map { (_, loc) =>
-          CallEdge(h.symbolRef(a), h.symbolRef(b), loc)
+          CallEdge(sq.symbolRef(a), sq.symbolRef(b), loc)
         }
       }
-    CallGraphPath(h.symbolRef(fromSym), h.symbolRef(toSym), nodes.map(h.symbolRef), edges)
+    CallGraphPath(sq.symbolRef(fromSym), sq.symbolRef(toSym), nodes.map(sq.symbolRef), edges)
 
   // --- call hierarchy -------------------------------------------------------
 
@@ -1593,7 +1143,7 @@ final class Analyzer(val ctx: AnalysisContext):
           adj.getOrElse(current, Nil).map { (child, loc) =>
             buildNode(child, Some(loc), remaining - 1, visited + current)
           }
-      CallHierarchyNode(h.symbolRef(current), at, children)
+      CallHierarchyNode(sq.symbolRef(current), at, children)
 
     val root = buildNode(sym, None, depth.value, Set.empty)
     CallHierarchy(sym, index.displayName(sym), direction, depth.value, root)
@@ -1637,7 +1187,7 @@ final class Analyzer(val ctx: AnalysisContext):
       !index.isMethod(sym) && !index.isType(sym) && !index.isPackage(sym)
 
     def headType(sym: String): Option[String] =
-      index.info(sym).map(tr.valueType).flatMap(h.parentSymbol)
+      index.info(sym).map(tr.valueType).flatMap(sq.parentSymbol)
 
     def widened(from: String, to: String): Boolean =
       (headType(from), headType(to)) match
@@ -1648,7 +1198,7 @@ final class Analyzer(val ctx: AnalysisContext):
       index
         .occurrencesOf(sym)
         .collectFirst:
-          case (uri, occ) if occ.role == DEFINITION => h.location(uri, occ.range)
+          case (uri, occ) if occ.role == DEFINITION => sq.location(uri, occ.range)
 
     def node(sym: String, depth: Int): ValueFlowNode =
       val encMethodSym = index.ownerChain(sym).find(index.isMethod)
@@ -1659,7 +1209,7 @@ final class Analyzer(val ctx: AnalysisContext):
         definitionLocation(sym),
         depth,
         encMethodSym.map(index.displayName),
-        h.kindName(sym).value
+        sq.kindName(sym).value
       )
 
     def valueParamSymbols(methodSym: String): List[String] =
@@ -1702,7 +1252,7 @@ final class Analyzer(val ctx: AnalysisContext):
       occ.range.map { r =>
         val col = r.startCharacter
         val rEnd = r.endCharacter
-        val at = h.location(uri, Some(r))
+        val at = sq.location(uri, Some(r))
         val onLine = doc.occurrences.filter(_.range.exists(_.startLine == r.startLine))
         val receiver = onLine.exists(o =>
           o.role == REFERENCE && index.isMethod(o.symbol) && startCol(o) == rEnd + 1
@@ -1858,7 +1408,7 @@ final class Analyzer(val ctx: AnalysisContext):
               if occ.role == s.SymbolOccurrence.Role.DEFINITION && index.isMethod(occ.symbol) =>
             (Some(occ.symbol), acc)
           case ((Some(current), acc), occ) if index.isMethod(occ.symbol) && current != occ.symbol =>
-            (Some(current), (current, occ.symbol, h.location(doc.uri, occ.range)) :: acc)
+            (Some(current), (current, occ.symbol, sq.location(doc.uri, occ.range)) :: acc)
           case (state, _) =>
             state
         ._2
@@ -1873,22 +1423,3 @@ final class Analyzer(val ctx: AnalysisContext):
         callees.map { (callee, loc) => callee -> (caller, loc) }
       }
       .groupMap(_._1)(_._2)
-
-object Analyzer:
-
-  /** The output bound on [[Analyzer.resolveReferences]]: a whole-file answer over a large file
-    * would otherwise be unbounded. Rows past it are counted in `omitted`, never silently dropped.
-    */
-  private[analysis] val MaxReferences: Int = 200
-
-  /** The edit bound a near-miss must fit in, the most suggestions ever returned, and the shortest
-    * name worth suggesting for — see [[Analyzer.suggestionsFor]].
-    */
-  private[analysis] val MaxEditDistance: Int = 2
-  private[analysis] val MaxSuggestions: Int = 3
-  private[analysis] val MinSuggestableLength: Int = 3
-
-  /** A suggestion candidate with everything the ranking needs precomputed — see
-    * [[Analyzer.indexCandidates]].
-    */
-  private[analysis] final case class Candidate(symbol: String, displayName: String, mask: Int)

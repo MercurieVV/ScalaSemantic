@@ -615,9 +615,8 @@ private[mcp] object McpToolsSupport:
       opt(hit.context.nonEmpty, "context" -> strs(hit.context))
     )
 
-  /** A predicate from an optional glob: `*` matches any run of chars, the rest is literal, matched
-    * unanchored (substring). `None` keeps everything. Mirrors `AnalyzerHelpers.globMatcher`'s
-    * semantics locally, since `search_text` is mcp-module-only and does not depend on `analysis`.
+  /** Glob predicate: `*` matches any run of chars, the rest is literal, unanchored; `None` keeps
+    * all. Same as `SymbolQueries.globMatcher`, kept local so mcp gains no edge into analysis.
     */
   private[mcp] def mcpGlobMatcher(pattern: Option[String]): String => Boolean =
     pattern match
@@ -752,7 +751,7 @@ private[mcp] object McpToolsSupport:
       case None    =>
         val segments = raw.stripSuffix("()").split("[.#]").filter(_.nonEmpty).toList
         segments.lastOption.flatMap { leaf =>
-          val candidates = az.findSymbol(leaf, exact = true)
+          val candidates = az.symbols.findSymbol(leaf, exact = true)
           val ownerMatch = candidates.find(c =>
             az.dottedFqn(c.symbol).split("\\.").toList.takeRight(segments.size) == segments
           )
@@ -836,7 +835,7 @@ private[mcp] object McpToolsSupport:
     SemanticDbSymbol.from(raw) match
       case Right(sym) =>
         val v = sym.value
-        if !az.hasSymbol(v) then s"symbol not found in index: $v"
+        if !az.symbols.hasSymbol(v) then s"symbol not found in index: $v"
         else if v.desc.isType then s"symbol is a type, not $wanted: $v"
         else if v.desc.isMethod then s"symbol is a method, not $wanted: $v"
         else s"symbol is a term (a val/var/object), not $wanted: $v"
@@ -1167,7 +1166,7 @@ private[mcp] object McpToolsGroupA:
         ) { a =>
           val q = a.query
           val withMetrics = a.metrics.getOrElse(false)
-          val results = az.findSymbol(
+          val results = az.symbols.findSymbol(
             q,
             validatedArg(PositiveInt.from(a.limit.getOrElse(50), "limit")),
             a.exact.getOrElse(false),
@@ -1213,7 +1212,7 @@ private[mcp] object McpToolsGroupA:
           val contextLines =
             validatedArg(NonNegativeInt.from(a.contextLines.getOrElse(0), "contextLines")).value
           val relatedKinds = a.related.map(_.toSet)
-          val u = az.findUsages(symbol, a.pathFilter, relatedKinds)
+          val u = az.symbols.findUsages(symbol, a.pathFilter, relatedKinds)
           val page = u.references.slice(offset.value, offset.value + limit.value)
           val definitionsWithContext =
             if contextLines > 0 then withContext(root, u.definitions, contextLines) else Nil
@@ -1271,7 +1270,7 @@ private[mcp] object McpToolsGroupA:
                   val uri = validatedArg(DocumentUri.from(u))
                   az.withBuffer(root.resolve(uri.value).toUri, src, uri.value)
                 case _ => az
-              engine.methodOrTermSignature(symbol) match
+              engine.symbols.methodOrTermSignature(symbol) match
                 case None    => Lookup.Missing(symbol.value)
                 case Some(m) =>
                   val detailed = a.detailed.getOrElse(false)
@@ -1312,7 +1311,7 @@ private[mcp] object McpToolsGroupA:
             case symbol :: Nil =>
               val detailed = a.detailed.getOrElse(false)
               val want = includeWant(a.include)
-              az.classHierarchy(symbol, a.pathFilter) match
+              az.symbols.classHierarchy(symbol, a.pathFilter) match
                 case None    => Lookup.Missing(symbol.value)
                 case Some(h) =>
                   val m =
@@ -1347,7 +1346,7 @@ private[mcp] object McpToolsGroupA:
           resolveMethodArg(az, root, a.symbol) match
             case Nil           => Lookup.Missing(a.symbol)
             case symbol :: Nil =>
-              val o = az.findOverloads(symbol)
+              val o = az.symbols.findOverloads(symbol)
               Lookup.Found(
                 FindOverloadsResult(
                   name = o.name,
@@ -1381,7 +1380,7 @@ private[mcp] object McpToolsGroupB:
             case symbol :: Nil =>
               val detailed = a.detailed.getOrElse(false)
               val want = includeWant(a.include)
-              az.members(symbol, a.pathFilter) match
+              az.symbols.members(symbol, a.pathFilter) match
                 case None    => Lookup.Missing(symbol.value)
                 case Some(m) =>
                   Lookup.Found(
@@ -1430,7 +1429,8 @@ private[mcp] object McpToolsGroupB:
                 diskPcAnalyzer(az, root, uri) match
                   case Some(pc) => (pc, true)
                   case None     => (az, false)
-          engine.typeAtPosition(uri, validatedArg(SourcePosition.from(a.line, a.character))) match
+          engine.symbols
+            .typeAtPosition(uri, validatedArg(SourcePosition.from(a.line, a.character))) match
             case None    => jobj(Some("found" -> J.bool(false)))
             case Some(t) =>
               val base = jobj(
@@ -1494,7 +1494,7 @@ private[mcp] object McpToolsGroupB:
                   // Distinguish "no PC backend at all" from "this one file has no source": a
                   // missing backend is the whole call's problem (surfaced as the no-classpath
                   // error below), not a per-file detail, so probe it even without real text.
-                  az.resolveReferences(file.toUri, "", uri.value, ranges) match
+                  az.symbols.resolveReferences(file.toUri, "", uri.value, ranges) match
                     case None =>
                       (
                         J.obj(
@@ -1516,7 +1516,7 @@ private[mcp] object McpToolsGroupB:
                         false
                       )
                 case Some(text) =>
-                  az.resolveReferences(file.toUri, text, uri.value, ranges) match
+                  az.symbols.resolveReferences(file.toUri, text, uri.value, ranges) match
                     case None =>
                       (
                         J.obj(
@@ -2377,10 +2377,10 @@ private[mcp] object McpToolsGroupD:
               case Some(s) => Some(validatedArg(SemanticDbSymbol.from(s)))
               case None    =>
                 a.file.filter(_.nonEmpty).flatMap { f =>
-                  az.typeAtPosition(
-                    validatedArg(DocumentUri.from(f)),
-                    validatedArg(SourcePosition.from(a.line.getOrElse(0), a.column.getOrElse(0)))
-                  ).flatMap(t => SemanticDbSymbol.from(t.symbol).toOption)
+                  val pos = SourcePosition.from(a.line.getOrElse(0), a.column.getOrElse(0))
+                  az.symbols
+                    .typeAtPosition(validatedArg(DocumentUri.from(f)), validatedArg(pos))
+                    .flatMap(t => SemanticDbSymbol.from(t.symbol).toOption)
                 }
           symOpt match
             case None      => jobj(Some("found" -> J.bool(false)))

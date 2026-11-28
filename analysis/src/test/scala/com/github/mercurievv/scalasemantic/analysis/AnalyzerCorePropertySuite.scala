@@ -81,7 +81,7 @@ class AnalyzerCorePropertySuite extends munit.ScalaCheckSuite:
           "f",
           s.MethodSignature(None, Seq(s.Scope(hardlinks = params.toVector)), IntT)
         )
-      val lists = analyzer(m).methodSignature(method(s"${P}C#f().")).get.parameterLists
+      val lists = analyzer(m).symbols.methodSignature(method(s"${P}C#f().")).get.parameterLists
       // A method with one parameter list always yields exactly one ParameterList result.
       lists.map(_.isImplicit) == List(flags.nonEmpty && flags.forall(identity))
     }

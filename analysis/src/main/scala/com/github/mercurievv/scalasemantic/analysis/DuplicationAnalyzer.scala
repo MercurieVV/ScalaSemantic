@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.analysis
 
+import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.model.Position as ModelPosition
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
@@ -41,8 +42,7 @@ object DuplicationAnalyzer:
       nodeFilter: Tree => Boolean = defaultCandidateNodeFilter,
       enclosingDeclMatcher: Tree => Option[Defn] = defaultEnclosingDeclMatcher
   ): DuplicationsResult =
-    val h = AnalyzerHelpers(index)
-    val keepUri = h.globMatcher(pathFilter.filter(_.nonEmpty))
+    val keepUri = SymbolQueries.globMatcher(pathFilter.filter(_.nonEmpty))
 
     // 1. Parse all files in index that match the path filter
     val candidateSubtrees = index.documents.iterator

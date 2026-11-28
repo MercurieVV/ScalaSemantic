@@ -60,3 +60,76 @@ class ArchitectureSuite extends munit.FunSuite:
       .symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}AnalyzerHelpers.scala")
       .filter(sym => movedNames.exists(n => sym.endsWith(s"#$n().")))
     assertEquals(stale, Nil, "moved, not copied")
+
+  test("symbols methods live in SymbolService and SymbolQueries"):
+    val az = analyzer
+    val serviceNames = List(
+      "findSymbol",
+      "findUsages",
+      "relatedUsages",
+      "methodSignature",
+      "methodOrTermSignature",
+      "methodSignatureOf",
+      "classHierarchy",
+      "findOverloads",
+      "members",
+      "typeAtPosition",
+      "resolveReferences",
+      "hasSymbol",
+      "suggestionCandidates"
+    )
+    val queryNames = List(
+      "documentOccurrences",
+      "documentSymbols",
+      "originOf",
+      "candidatesOf",
+      "isSuggestable",
+      "joinFqn",
+      "typeSymbolFqn",
+      "packageDotted",
+      "documentPackage",
+      "localName",
+      "bySymbolPath",
+      "definitionUri",
+      "directParents",
+      "linearize",
+      "knownSubtypes",
+      "declarationSymbols",
+      "classSymbolOf",
+      "companionObjectOf",
+      "isCaseLike",
+      "relatedProductSymbols",
+      "constructorParamNames",
+      "named",
+      "known",
+      "memberInfo",
+      "location",
+      "symbolRef",
+      "kindName",
+      "parentSymbol",
+      "rangeContains",
+      "rangeSpan"
+    )
+    val objectNames =
+      List("charMask", "maskWithin", "editDistanceWithin", "globMatcher", "suggestionsFor")
+    val defined = ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}symbols/")
+    val missing =
+      serviceNames.filterNot(n => defined.exists(_.endsWith(s"SymbolService#$n()."))) ++
+        queryNames.filterNot(n => defined.exists(_.endsWith(s"SymbolQueries#$n()."))) ++
+        objectNames.filterNot(n => defined.exists(_.endsWith(s"SymbolQueries.$n().")))
+    assertEquals(missing, Nil)
+    val vals = List(
+      "SymbolService#findSymbolExcludedKinds.",
+      "SymbolService#indexCandidates.",
+      "SymbolService.MaxReferences.",
+      "SymbolQueries.MaxEditDistance.",
+      "SymbolQueries.MaxSuggestions.",
+      "SymbolQueries.MinSuggestableLength.",
+      "SymbolQueries.Candidate#"
+    )
+    assertEquals(vals.filterNot(v => defined.exists(_.endsWith(v))), Nil)
+    val allNames = serviceNames ++ queryNames ++ objectNames
+    val stale = List("Analyzer.scala", "AnalyzerHelpers.scala")
+      .flatMap(f => ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}$f"))
+      .filter(sym => allNames.exists(n => sym.endsWith(s"#$n().") || sym.endsWith(s".$n().")))
+    assertEquals(stale, Nil, "moved, not copied")

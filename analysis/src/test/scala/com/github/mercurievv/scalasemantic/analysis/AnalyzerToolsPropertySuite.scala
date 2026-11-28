@@ -53,7 +53,7 @@ class AnalyzerToolsPropertySuite extends munit.ScalaCheckSuite:
         val idx = SemanticIndex(Vector(doc("f.scala", symbols)))
         val az = Analyzer(AnalysisContext(idx))
         val limit = PositiveInt.from(symbols.size + 1, "limit").getOrElse(PositiveInt.DefaultLimit)
-        val results = az.findSymbol(query, limit = limit)
+        val results = az.symbols.findSymbol(query, limit = limit)
 
         results.foreach { ref =>
           assert(
