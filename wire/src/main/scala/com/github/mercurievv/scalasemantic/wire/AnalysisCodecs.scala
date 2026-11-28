@@ -19,6 +19,9 @@ import com.github.mercurievv.scalasemantic.model.Literal
 import com.github.mercurievv.scalasemantic.model.LiteralResult
 import com.github.mercurievv.scalasemantic.model.Reference
 import com.github.mercurievv.scalasemantic.model.ReferenceResult
+import com.github.mercurievv.scalasemantic.model.RenderedFile
+import com.github.mercurievv.scalasemantic.model.RenderedRange
+import com.github.mercurievv.scalasemantic.model.SourceViewResult
 import io.circe.Encoder
 import sttp.tapir.Schema
 
@@ -77,3 +80,53 @@ object AnalysisCodecs:
   given Schema[HoleMarker] = Schema.derived
   given Encoder.AsObject[HoleContextResult] = Encoder.AsObject.derived
   given Schema[HoleContextResult] = Schema.derived
+
+  // ---- source views (annotated_source, symbol_source, source_around_position, source_ranges) --
+  // Encoded through their `outputSchema` type `api.SourceViewResult`, so the two cannot disagree;
+  // each flag carries its reader-facing hint and is an absent key when it does not apply.
+  given Encoder.AsObject[api.SourceViewResult] =
+    Encoder.AsObject.derived[api.SourceViewResult].mapJsonObject(_.filter((_, v) => !v.isNull))
+
+  private def sourceViewOut(
+      v: SourceViewResult,
+      pcFallback: Boolean,
+      sha256: Option[String],
+      stale: Option[Boolean]
+  ): api.SourceViewResult =
+    api.SourceViewResult(
+      uri = v.uri,
+      format = v.format,
+      annotationCount = v.annotationCount,
+      legend = v.legend,
+      source = v.source,
+      sha256 = sha256,
+      staleIndex = stale,
+      staleHint = stale.filter(identity).map(_ => staleHint(v.uri)),
+      pcFallback = Option.when(pcFallback)(true),
+      pcFallbackHint = Option.when(pcFallback)(pcFallbackHint(v.uri)),
+      note = None
+    )
+
+  given Encoder.AsObject[RenderedRange] =
+    Encoder
+      .AsObject[api.SourceViewResult]
+      .contramapObject(r => sourceViewOut(r.view, r.pcFallback, None, None))
+
+  given Encoder.AsObject[RenderedFile] =
+    Encoder
+      .AsObject[api.SourceViewResult]
+      .contramapObject(f => sourceViewOut(f.view, f.pcFallback, Some(f.sha256), f.stale))
+
+  /** Why a PC-fallback answer about `uri` may have gaps (`pcFallbackHint` on the wire). */
+  def pcFallbackHint(uri: String): String =
+    s"'$uri' has no compiled SemanticDB entry (it may not compile, or hasn't been built yet), " +
+      "so this answer comes from the presentation compiler's best-effort typecheck of the file " +
+      "alone, not the project's compiled index — expect gaps where the PC also can't resolve a " +
+      "type."
+
+  /** What a stale index means for the notes on `uri` (`staleHint` on the wire). */
+  def staleHint(uri: String): String =
+    s"'$uri' has changed since it was last compiled: these " +
+      "annotations describe the compiled version, so a note may name code " +
+      "the file no longer contains. Recompile and call refresh_workspace " +
+      "for annotations that match this text."

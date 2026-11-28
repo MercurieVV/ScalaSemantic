@@ -2,6 +2,7 @@ package com.github.mercurievv.scalasemantic.wire.api
 
 import com.github.mercurievv.scalasemantic.model.InputTypes.SourceDetail
 import com.github.mercurievv.scalasemantic.model.InputTypes.SourceFormat
+import com.github.mercurievv.scalasemantic.model.ViewOptions
 import io.circe.Decoder
 import sttp.tapir.Schema
 import sttp.tapir.Schema.annotations.description
@@ -184,6 +185,17 @@ trait ViewOpts:
   final def symbolsOn: Boolean = symbols.getOrElse(false)
   final def annotationsOnlyOn: Boolean = annotationsOnly.getOrElse(false)
   final def sentinelOn: Boolean = sentinel.getOrElse(false)
+
+  /** These options as the engine-side [[ViewOptions]] the analysis layer renders with. */
+  final def viewOptions: ViewOptions =
+    ViewOptions(
+      format = formatValue,
+      annotationsOnly = annotationsOnlyOn,
+      symbols = symbolsOn,
+      stripDocs = docsMode == "strip",
+      detail = detailValue,
+      sentinel = sentinelOn
+    )
 
 final case class AnnotatedSourceArgs(
     @description("document uri as it appears in SemanticDB (path relative to project root)")

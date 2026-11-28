@@ -11,11 +11,12 @@ import com.github.mercurievv.scalasemantic.model.ContractResult
 import com.github.mercurievv.scalasemantic.model.FileContracts
 import com.github.mercurievv.scalasemantic.model.InputTypes.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
+import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs
 import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs.given
 import com.github.mercurievv.scalasemantic.wire.api.*
 import io.circe.Json
+import io.circe.syntax.*
 
-import scala.jdk.CollectionConverters.*
 import scala.meta.internal.semanticdb.Scala.*
 
 /** One `search_text` hit: a plain (not symbol-resolved) match of the query on `line` (0-based) of
@@ -144,484 +145,55 @@ private[mcp] object McpToolsSupport:
       opt(e.children.nonEmpty, "children" -> J.arrOf(e.children.map(outlineJson)))
     )
 
-  // --- rendering helpers ----------------------------------------------------
-
-  /** Shared rendering for any tool that returns a WHOLE source file enriched with positioned
-    * [[SourceAnnotation]]s. Tools differ only in how they COMPUTE the annotations; the
-    * format/gutter/legend handling and the result envelope live here so they are written once. A
-    * new source-returning tool just appends [[params]] to its schema and calls [[result]].
-    */
-  private[mcp] object SourceView:
-
-    /** The schema entries every source-returning tool shares (append after its own `uri` entry). */
-    val params: List[(String, String, String)] = List(
-      (
-        "format",
-        "string",
-        "annotated (default, gutter + ⟹ notes) | compilable (// ⟹ comments, valid Scala) | plain " +
-          "| diff (unified diff, source → enriched, for green/red rendering)"
-      ),
-      (
-        "annotationsOnly",
-        "boolean",
-        "return only the lines that carry an annotation, not the whole file (default false)"
-      ),
-      (
-        "symbols",
-        "boolean",
-        "append a legend mapping each type used to its full package path (default false); with " +
-          "format=compilable it also explodes wildcard/`given` imports into the explicit names used"
-      ),
-      (
-        "docs",
-        "string",
-        "keep (default) | strip — drop comments for a leaner token view"
-      ),
-      (
-        "detail",
-        "string",
-        "terse (default) | full — render a merged elaborated expression at each call site"
-      ),
-      (
-        "sentinel",
-        "boolean",
-        "append each note as a machine-strippable `/*SEM:...:SEM*/` block comment at the end of its line " +
-          "instead of a `⟹` note (default false). Reversible: " +
-          "`SourceSentinel.strip` (analysis module) removes exactly this block and nothing else — " +
-          "real comments elsewhere on the line survive untouched — so edited-and-annotated text can " +
-          "be stripped back to plain source before it is persisted."
-      )
-    )
-
-    /** The full tool result: the rendered `source` plus `format`, `annotationCount`, and `legend`.
-      * `format`/`annotationsOnly` arrive pre-parsed from the caller (which owns the circe `Json`
-      * argument helpers) so this object stays self-contained — depending only on circe `Json` and
-      * the model, never back on [[McpTools]] (which would form a dependency cycle).
-      */
-    def result(
-        uri: String,
-        rawLines: IndexedSeq[String],
-        displayLines: IndexedSeq[String],
-        anns: List[SourceAnnotation],
-        format: SourceFormat,
-        annotationsOnly: Boolean,
-        symbols: List[(String, String)] = Nil,
-        lineOffset: Int = 0,
-        sentinel: Boolean = false
-    ): Json =
-      val legendBlock =
-        if symbols.isEmpty then ""
-        else symbols.map((n, fqn) => s"//   $n → $fqn").mkString("\n// symbols:\n", "\n", "")
-      val rendered = format match
-        case SourceFormat.Diff =>
-          renderDiff(uri, rawLines, displayLines, anns, symbols, lineOffset, sentinel)
-        case _ =>
-          render(displayLines, anns, format, annotationsOnly, lineOffset, sentinel) + legendBlock
-      J.obj(
-        "uri" -> J.str(uri),
-        "format" -> J.str(format.value),
-        "annotationCount" -> J.num(anns.size),
-        "legend" -> J.str(legend(format, sentinel)),
-        "source" -> J.str(rendered)
-      )
-
-    /** A unified diff from the source as written (`-`) to the enriched compilable view (`+`): every
-      * inline `// ⟹` note and every exploded wildcard/`given` import appears as an added line, so
-      * any diff viewer colours the compiler's insertions green and the shadowed originals red. The
-      * two sides are line-for-line aligned by construction (each enriched line derives from one raw
-      * line; import-explosion keeps the line count), with the `symbols` legend appended as further
-      * additions — so no diff algorithm is needed, only hunking with 3 lines of context.
-      */
-    /** Intraline diff of two versions of the same source line: common prefix/suffix are printed
-      * once, only the differing middle span is marked (`[-old-]` / `{+new+}`), git word-diff style.
-      * Avoids duplicating the whole line for a change as small as one appended annotation.
-      */
-    private def wordDiff(oldLine: String, newLine: String): String =
-      val prefixLen = oldLine.zip(newLine).takeWhile { case (a, b) => a == b }.length
-      val oldRest = oldLine.drop(prefixLen)
-      val newRest = newLine.drop(prefixLen)
-      val suffixLen =
-        oldRest.reverse.zip(newRest.reverse).takeWhile { case (a, b) => a == b }.length
-      val prefix = oldLine.take(prefixLen)
-      val suffix = if suffixLen == 0 then "" else oldRest.takeRight(suffixLen)
-      val oldMid = oldRest.dropRight(suffixLen)
-      val newMid = newRest.dropRight(suffixLen)
-      val oldPart = if oldMid.isEmpty then "" else s"[-$oldMid-]"
-      val newPart =
-        if newMid.isEmpty || (oldMid.nonEmpty && newMid.forall(_.isWhitespace)) then ""
-        else s"{+$newMid+}"
-      s"$prefix$oldPart$newPart$suffix"
-
-    private def renderDiff(
-        uri: String,
-        rawLines: IndexedSeq[String],
-        displayLines: IndexedSeq[String],
-        anns: List[SourceAnnotation],
-        symbols: List[(String, String)],
-        lineOffset: Int,
-        sentinel: Boolean
-    ): String =
-      // The diff's `+` side is compilable Scala: a note never trails a line inside a literal.
-      val anchor = SourceSentinel.anchorOf(rawLines)
-      val byLine = anns.groupBy(a => anchor(a.line))
-      val legendLines: List[String] =
-        if symbols.isEmpty then Nil
-        else "" :: "// symbols:" :: symbols.map((n, fqn) => s"//   $n → $fqn")
-      // Op = (oldLine?, newLine?): a context line has old == new; a modified line differs; a legend
-      // line is a pure addition (None, Some). Zip raw with display so no positional indexing is
-      // needed (wartremover forbids Seq.apply).
-      val body: List[(Option[String], Option[String])] =
-        rawLines
-          .zip(displayLines)
-          .zipWithIndex
-          .map { case ((raw, disp), i) =>
-            val notes = byLine.getOrElse(i, Nil)
-            val enriched =
-              if notes.isEmpty then disp
-              else
-                val joined = notes.map(_.text).mkString("; ")
-                if sentinel then
-                  SourceSentinel
-                    .inject(Vector(disp), List(SourceSentinel.Note(0, joined)))
-                    .headOption
-                    .getOrElse(disp)
-                else s"$disp  // ⟹ $joined"
-            (Some(raw), Some(enriched))
-          }
-          .toList
-      val ops = body ++ legendLines.map(l => (Option.empty[String], Some(l)))
-      val changed = ops.zipWithIndex.collect { case (op, i) if op._1 != op._2 => i }
-      if changed.isEmpty then ""
-      else
-        val context = 3
-        val n = ops.size
-        val merged = changed
-          .map(i => (math.max(0, i - context), math.min(n - 1, i + context)))
-          .foldLeft(List.empty[(Int, Int)]) { (acc, r) =>
-            acc match
-              case (s0, e0) :: tail if r._1 <= e0 + 1 => (s0, math.max(e0, r._2)) :: tail
-              case _                                  => r :: acc
-          }
-          .reverse
-        val header = s"--- $uri (original)\n+++ $uri (enriched)"
-        val hunks = merged.map { (s, e) =>
-          val before = ops.take(s)
-          val slice = ops.slice(s, e + 1)
-          val oldBefore = before.count(_._1.isDefined)
-          val newBefore = before.count(_._2.isDefined)
-          val oldCount = slice.count(_._1.isDefined)
-          val newCount = slice.count(_._2.isDefined)
-          val oldStart = (if oldCount == 0 then oldBefore else oldBefore + 1) + lineOffset
-          val newStart = (if newCount == 0 then newBefore else newBefore + 1) + lineOffset
-          val hunkHeader = s"@@ -$oldStart,$oldCount +$newStart,$newCount @@"
-          val lines = slice.flatMap { (o, nw) =>
-            (o, nw) match
-              case (Some(a), Some(b)) if a == b                            => List(s" $a")
-              case (Some(a), Some(b)) if b.trim.isEmpty && a.trim.nonEmpty =>
-                List(s"-$a")
-              case (Some(a), Some(b)) => List(s" ${wordDiff(a, b)}")
-              case (Some(a), None)    => List(s"-$a")
-              case (None, Some(b))    => List(s"+$b")
-              case (None, None)       => Nil
-          }
-          (hunkHeader :: lines).mkString("\n")
-        }
-        (header :: hunks).mkString("\n")
-
-    /** Weave source lines and annotations into one string per the chosen format. */
-    private def render(
-        lines: IndexedSeq[String],
-        anns: List[SourceAnnotation],
-        fmt: SourceFormat,
-        annotationsOnly: Boolean,
-        lineOffset: Int,
-        sentinel: Boolean
-    ): String =
-      // A note appended to a line that ends inside a multi-line literal would become string content,
-      // so the formats meant to stay valid Scala move it to the line the literal closes on.
-      val anchor =
-        if sentinel || fmt == SourceFormat.Compilable then SourceSentinel.anchorOf(lines)
-        else identity[Int]
-      val byLine = anns.groupBy(a => anchor(a.line))
-      // `plain` shows no notes, so `annotationsOnly` would be empty — ignore it there.
-      val onlyAnnotated = fmt != SourceFormat.Plain && annotationsOnly
-      val gutter = fmt != SourceFormat.Compilable // a line-number gutter is not valid Scala
-      lines.iterator.zipWithIndex
-        .flatMap { case (src, i) =>
-          val notes = byLine.getOrElse(i, Nil)
-          if onlyAnnotated && notes.isEmpty then None
-          else
-            val base = if gutter then f"${i + 1 + lineOffset}%5d  $src" else src
-            if notes.isEmpty || fmt == SourceFormat.Plain then Some(base)
-            else
-              // Each note is self-anchored by the analysis layer (e.g. `a.map[String]`,
-              // `(using Show[A])`) — the renderer just joins them, no column arithmetic.
-              val joined = notes.map(_.text).mkString("; ")
-              Some(
-                if sentinel then
-                  SourceSentinel
-                    .inject(Vector(base), List(SourceSentinel.Note(0, joined)))
-                    .headOption
-                    .getOrElse(base)
-                else if fmt == SourceFormat.Compilable then s"$base  // ⟹ $joined"
-                else s"$base   ⟹ $joined"
-              )
-        }
-        .mkString("\n")
-
-    private def legend(fmt: SourceFormat, sentinel: Boolean): String =
-      val markers =
-        "Notes show compiler insertions invisible in the source: `(using …)` implicit args, " +
-          "`name(…)` implicit conversion, `[…]` inferred type args, `: T` inferred type. " +
-          "symbols=on adds a type→package legend." +
-          (if sentinel then
-             " sentinel=on: each note is appended as a `/*SEM:...:SEM*/` block comment instead of a `⟹` note — " +
-               "strippable via `SourceSentinel.strip` (analysis module), which removes exactly " +
-               "that block and leaves everything else on the line untouched."
-           else "")
-      fmt match
-        case SourceFormat.Compilable =>
-          s"Valid Scala: each note is a trailing `// ⟹` comment, no line-number gutter. $markers"
-        case SourceFormat.Plain =>
-          "The raw file with a 1-based line-number gutter (a READ-ONLY view — edit the real file " +
-            "at uri, not this). No annotations in this format."
-        case SourceFormat.Annotated =>
-          "READ-ONLY view, NOT valid Scala — do NOT paste into code; edit the real file at uri " +
-            s"(gutter line numbers map 1:1). ⟹ marks each note. $markers"
-        case SourceFormat.Diff =>
-          "Unified diff, source-as-written → enriched: `-` lines are the original, `+` lines add " +
-            "the compiler's inline `// ⟹` insertions and explode wildcard/`given` imports (with " +
-            s"symbols=on). Render in any diff viewer for green/red. $markers"
-
   private[mcp] def round2(d: Double): Double = math.round(d * 100.0) / 100.0
   private[mcp] def round3(d: Double): Double = math.round(d * 1000.0) / 1000.0
 
   private[mcp] def loc(l: Location): String = Locations.format(l)
 
-  /** Enriched source for exactly `range` of `uri` — the shared slice+render path behind
-    * `symbol_source` and `source_around_position`: read the file, compute the WHOLE document's
-    * `sourceAnnotations`/`symbolLegend`/import-explosion (all of which need file-wide context),
-    * then slice lines and annotations down to `range` before handing off to [[SourceView.result]].
-    * The gutter is kept at the file's real (absolute) 1-based line numbers via `lineOffset` —
-    * callers jump straight to the real file, never a re-based one. `None` when the file is missing
-    * or `uri` is not indexed (callers render `notFoundUri`). An on-disk-but-unindexed file falls
-    * back to a PC-only typecheck (when a backend exists) and the result then carries the
-    * `pcFallback`/`pcFallbackHint` pair.
-    */
-  private[mcp] def renderRange(
-      az: Analyzer,
-      root: java.nio.file.Path,
-      uri: DocumentUri,
-      range: SourceRange,
-      a: ViewOpts
-  ): Option[Json] =
-    val file = root.resolve(uri.value)
-    if !java.nio.file.Files.isRegularFile(file) then None
-    else
-      val rawText = java.nio.file.Files.readString(file)
-      val rawLines0 = rawText.split("\n", -1).toIndexedSeq
-      val lines = if a.docsMode == "strip" then SourceText.stripComments(rawLines0) else rawLines0
-      annotationsOf(az, root, uri, rawText, lines, a.detailValue).map {
-        (engine, pcFallback, allAnns) =>
-          val symbolsOn = a.symbolsOn
-          val legendSymbols = if symbolsOn then engine.source.symbolLegend(uri) else Nil
-          val fmt = a.formatValue
-          val explode = symbolsOn && (fmt == SourceFormat.Compilable || fmt == SourceFormat.Diff)
-          val displayLines = if explode then engine.source.explodeImports(uri, lines) else lines
-          val start = range.startLine
-          val endExclusive = math.min(range.endLine, rawLines0.length)
-          val slicedRaw = lines.slice(start, endExclusive)
-          val slicedDisplay = displayLines.slice(start, endExclusive)
-          val slicedAnns = allAnns
-            .filter(ann => ann.line >= start && ann.line < endExclusive)
-            .map(ann => ann.copy(line = ann.line - start))
-          val res = SourceView.result(
-            uri.value,
-            slicedRaw,
-            slicedDisplay,
-            slicedAnns,
-            fmt,
-            a.annotationsOnlyOn,
-            legendSymbols,
-            lineOffset = start,
-            sentinel = a.sentinelOn
-          )
-          if pcFallback then J.objOf(res.obj.toSeq ++ pcFallbackFields(uri.value)) else res
-      }
-
-  /** Enriched source for exactly `range` of `uri`, splicing the compiler's insertions directly into
-    * the code via [[InlineEnrich]] — real type ascriptions and type args placed at their call —
-    * instead of appending them as `// ⟹` comments (`renderRange`/[[SourceView.result]]'s
-    * `compilable` format) or a bare `⟹` line note (its `annotated` format). This is
-    * `source_ranges`' own rendering, not shared with `symbol_source`/`source_around_position`: the
-    * whole point of naming a few chosen lines in full detail is to see the compiler's elaboration
-    * in place, not bolted on. `None` when the file is missing or `uri` is not indexed. An
-    * on-disk-but-unindexed file falls back to a PC-only typecheck (when a backend exists); the
-    * result then carries the `pcFallback`/`pcFallbackHint` pair.
-    */
-  private[mcp] def renderRangeEnriched(
-      az: Analyzer,
-      root: java.nio.file.Path,
-      uri: DocumentUri,
-      range: SourceRange,
-      a: ViewOpts
-  ): Option[Json] =
-    val file = root.resolve(uri.value)
-    if !java.nio.file.Files.isRegularFile(file) then None
-    else
-      val rawText = java.nio.file.Files.readString(file)
-      val rawLines0 = rawText.split("\n", -1).toIndexedSeq
-      val lines = if a.docsMode == "strip" then SourceText.stripComments(rawLines0) else rawLines0
-      annotationsOf(az, root, uri, rawText, lines, a.detailValue).map { (_, pcFallback, allAnns) =>
-        val start = range.startLine
-        val endExclusive = math.min(range.endLine, rawLines0.length)
-        val slicedRaw = lines.slice(start, endExclusive)
-        val byLine = allAnns
-          .filter(ann => ann.line >= start && ann.line < endExclusive)
-          .groupBy(_.line - start)
-        val annotationsOnly = a.annotationsOnlyOn
-        val renderedLines = slicedRaw.zipWithIndex.collect {
-          case (line, i) if !annotationsOnly || byLine.contains(i) =>
-            val ln = i + 1 + start
-            val spliced = InlineEnrich.spliceLine(line, byLine.getOrElse(i, Nil))
-            f"$ln%5d  $spliced"
-        }
-        val res = J.obj(
-          "uri" -> J.str(uri.value),
-          "format" -> J.str("enriched"),
-          "annotationCount" -> J.num(byLine.valuesIterator.map(_.size).sum),
-          "legend" -> J.str(
-            "Compiler insertions spliced directly into the code (real type ascriptions, type " +
-              "args placed at their call) instead of appended as comments. A note with no known " +
-              "splice point (an implicit arg/conversion) trails the line after a bare ⟹ — never a " +
-              "`//` comment. READ-ONLY view: never paste it into code; edit the real file at uri " +
-              "(gutter line numbers map 1:1)."
-          ),
-          "source" -> J.str(renderedLines.mkString("\n"))
-        )
-        if pcFallback then J.objOf(res.obj.toSeq ++ pcFallbackFields(uri.value)) else res
-      }
-
   /** The `pcFallback`/`pcFallbackHint` field pair marking an answer derived from a PC-only
     * typecheck of the on-disk file rather than the project's compiled index.
     */
   private[mcp] def pcFallbackFields(uri: String): Seq[(String, Json)] =
-    Seq(
-      "pcFallback" -> J.bool(true),
-      "pcFallbackHint" -> J.str(
-        s"'$uri' has no compiled SemanticDB entry (it may not compile, or hasn't been built yet), " +
-          "so this answer comes from the presentation compiler's best-effort typecheck of the file " +
-          "alone, not the project's compiled index — expect gaps where the PC also can't resolve a " +
-          "type."
-      )
-    )
+    Seq("pcFallback" -> J.bool(true), "pcFallbackHint" -> J.str(AnalysisCodecs.pcFallbackHint(uri)))
 
-  /** (engine, usedPcFallback, annotations) for `uri` against `lines` (the current source text,
-    * after any `docs=strip` handling) — the compiled index first, else a PC-only typecheck of the
-    * on-disk text. These renderers read the file themselves rather than being passed `source`, so
-    * this fallback is what keeps an uncompiled-but-on-disk file annotatable. `None` when neither
-    * the index nor a PC backend can answer.
+  /** `res` marked as answered by the PC fallback for `uri` (see [[pcFallbackFields]]). */
+  private[mcp] def withPcFallback(res: Json, uri: String): Json =
+    J.objOf(res.obj.toSeq ++ pcFallbackFields(uri))
+
+  /** A PC-only analyzer over the ON-DISK text of `uri` (the file must exist), `None` without a PC
+    * backend — the automatic fallback for a file that exists but has no compiled index entry. The
+    * caller decides when to consult it (only for uris [[Analyzer.isDocumentIndexed]] says are not
+    * indexed).
     */
-  private[mcp] def annotationsOf(
+  private[mcp] def diskPcAnalyzer(
       az: Analyzer,
       root: java.nio.file.Path,
-      uri: DocumentUri,
-      rawText: String,
-      lines: IndexedSeq[String],
-      detail: SourceDetail
-  ): Option[(Analyzer, Boolean, List[SourceAnnotation])] =
-    az.source.sourceAnnotations(uri, lines, detail) match
-      case Some(anns) => Some((az, false, anns))
-      case None       =>
-        val file = root.resolve(uri.value)
-        if !java.nio.file.Files.isRegularFile(file) then None
-        else
-          az.bufferOnly(file.toUri, rawText, uri.value)
-            .flatMap(pc => pc.source.sourceAnnotations(uri, lines, detail).map((pc, true, _)))
-
-  /** The source lines a [[Location]] spans, gutter-numbered exactly like `annotated_source`'s
-    * `plain` format (1-based, absolute file line numbers) — reuses [[SourceView.result]] on the
-    * whole file so the gutter logic is never duplicated, then slices the rendered lines down to the
-    * location's range. `None` when the file cannot be read.
-    */
-  private[mcp] def sourceSnippet(root: java.nio.file.Path, l: Location): Option[String] =
-    val file = root.resolve(l.uri)
+      uri: DocumentUri
+  ): Option[Analyzer] =
+    val file = root.resolve(uri.value)
     if !java.nio.file.Files.isRegularFile(file) then None
-    else
-      val rawLines = java.nio.file.Files.readString(file).split("\n", -1).toIndexedSeq
-      val rendered =
-        SourceView.result(l.uri, rawLines, rawLines, Nil, SourceFormat.Plain, false, Nil)
-      val renderedLines = rendered.obj("source").str.split("\n", -1).toIndexedSeq
-      val start = math.max(0, l.range.start.line)
-      val end = math.min(renderedLines.size - 1, l.range.end.line)
-      if start > end then None else Some(renderedLines.slice(start, end + 1).mkString("\n"))
+    else SourceContext.readFileText(file).flatMap(src => az.bufferOnly(file.toUri, src, uri.value))
 
-  /** `radius` lines around `line` (0-based), clamped to `rawLines`'s bounds — used to build
-    * `find_usages`'s optional `contextLines` output.
+  /** The analyzer that can answer about `uri`: the compiled index when it holds the document,
+    * otherwise a PC-only typecheck of the on-disk text (file must exist AND a PC backend must be
+    * available). The `usedPcFallback` flag tells the caller to mark the answer as PC-derived.
     */
-  private[mcp] def linesAround(rawLines: IndexedSeq[String], line: Int, radius: Int): List[String] =
-    rawLines.slice(math.max(0, line - radius), math.min(rawLines.length, line + radius + 1)).toList
-
-  /** Reads each distinct `uri` among `locations` at most once and pairs every [[Location]] with the
-    * `contextLines`-line window around it, wrapped in a [[UsageHit]]. A file that fails to read
-    * yields an empty `context` for every hit in that uri rather than failing the whole request.
-    */
-  private[mcp] def withContext(
+  private[mcp] def outlineEngine(
+      az: Analyzer,
       root: java.nio.file.Path,
-      locations: List[Location],
-      contextLines: Int
-  ): List[UsageHit] =
-    val rawLinesByUri = locations
-      .map(_.uri)
-      .distinct
-      .map { uri =>
-        val text =
-          try Some(java.nio.file.Files.readString(root.resolve(uri)).split("\n", -1).toIndexedSeq)
-          catch case _: java.io.IOException => None
-        uri -> text
-      }
-      .toMap
-    locations.map { location =>
-      val context = rawLinesByUri.get(location.uri).flatten match
-        case Some(rawLines) => linesAround(rawLines, location.range.start.line, contextLines)
-        case None           => Nil
-      UsageHit(location, context)
-    }
+      uri: DocumentUri
+  ): (Analyzer, Boolean) =
+    if az.isDocumentIndexed(uri) then (az, false)
+    else
+      diskPcAnalyzer(az, root, uri) match
+        case Some(pc) => (pc, true)
+        case None     => (az, false)
 
   private[mcp] def usageHitJson(hit: UsageHit): Json =
     jobj(
       Some("location" -> J.str(loc(hit.location))),
       opt(hit.context.nonEmpty, "context" -> strs(hit.context))
     )
-
-  /** Directory name segments to skip while walking `root` for `search_text` — build output and VCS
-    * metadata are never source we want matched, and skipping them keeps the walk fast.
-    */
-  private[mcp] val SearchTextExcludedDirs: Set[String] =
-    Set(".git", ".worktrees", "out", "target", "node_modules", ".bloop", ".metals")
-
-  /** Every `.scala` file under `root`, as project-relative uri strings, sorted for deterministic
-    * output. Skips [[SearchTextExcludedDirs]] entirely rather than filtering after the fact.
-    *
-    * Exclusions are matched on the path RELATIVE to `root`: `root` itself may legitimately sit
-    * inside an excluded directory (e.g. an agent worktree under `.worktrees/`), and matching on the
-    * absolute path would then exclude every file in the project.
-    */
-  private[mcp] def scalaFilesUnder(root: java.nio.file.Path): List[String] =
-    val stream = java.nio.file.Files.walk(root)
-    try
-      stream
-        .iterator()
-        .asScala
-        .map(p => (p, root.relativize(p)))
-        .filterNot((_, rel) =>
-          rel.iterator().asScala.exists(seg => SearchTextExcludedDirs(seg.toString))
-        )
-        .filter((p, _) => java.nio.file.Files.isRegularFile(p) && p.toString.endsWith(".scala"))
-        .map((_, rel) => rel.toString)
-        .toList
-        .sorted
-    finally stream.close()
 
   private[mcp] def memberJson(mi: MemberInfo): Json =
     jobj(
@@ -681,25 +253,6 @@ private[mcp] object McpToolsSupport:
   private[mcp] def notFoundUri(uri: String): Json =
     jobj(Some("uri" -> J.str(uri)), Some("found" -> J.bool(false)))
 
-  /** True when a buffer offered to `annotated_source`'s write mode is a rendered VIEW rather than a
-    * writable buffer: it still carries `⟹` notes, or the read-only line-number gutter. Neither is
-    * strippable — only `/*SEM:...:SEM*/` blocks are — so persisting such text would write the
-    * annotations into the source. `stripped` is the buffer with its sentinel blocks already
-    * removed, so a `⟹` inside a block's payload does not count. A `⟹` is a note only beyond the
-    * ones `onDisk` already holds: a source may contain the character itself (in a string, a doc
-    * comment), and refusing every write of such a file would leave it uneditable. The gutter test
-    * demands EVERY non-blank line be numbered, so ordinary code that merely starts with a digit is
-    * not mistaken for one.
-    */
-  private[mcp] def carriesRenderedAnnotations(stripped: String, onDisk: String): Boolean =
-    val lines = stripped.split("\n", -1).nn.toIndexedSeq.map(l => Option(l).getOrElse(""))
-    val gutterLine = "^\\s*\\d+\\s{2}.*$".r
-    val meaningful = lines.filter(_.trim.nonEmpty)
-    noteArrows(stripped) > noteArrows(onDisk) ||
-    (meaningful.sizeIs > 1 && meaningful.forall(l => gutterLine.matches(l)))
-
-  private def noteArrows(text: String): Int = text.count(_ == '⟹')
-
   /** Resolve a tool's `symbol` argument that accepts EITHER a raw SemanticDB symbol (e.g.
     * `com/ollo/SuperClass#method().`) OR a friendlier dotted FQN (e.g.
     * `com.ollo.SuperClass.method()` — a trailing `()` is stripped). Tried as a raw symbol FIRST,
@@ -750,51 +303,6 @@ private[mcp] object McpToolsSupport:
       value.contains("/") || value.endsWith(".scala") || value.endsWith(".sc") ||
         value.endsWith(".mill") || java.nio.file.Files.isRegularFile(root.resolve(value))
     )
-
-  /** Best-effort read of `file`'s UTF-8 text — `None` when it cannot be read (deleted between the
-    * existence check and the read, permissions, etc.) rather than letting the tool crash.
-    */
-  private[mcp] def readFileText(file: java.nio.file.Path): Option[String] =
-    try Some(java.nio.file.Files.readString(file))
-    catch case _: java.io.IOException => None
-
-  /** The character offset into `text` of 0-based (`line`, `character`) — the sum of the lengths
-    * (plus one for the `\n`) of the lines before `line`, plus `character`.
-    */
-  private[mcp] def offsetOf(text: String, line: Int, character: Int): Int =
-    val lines = text.split("\n", -1).nn
-    // A column past the line's end would otherwise silently point into the NEXT line.
-    val clamped = lines.lift(line).map(l => character.min(l.nn.length)).getOrElse(character)
-    lines.take(line).map(_.nn.length + 1).sum + clamped
-
-  /** A PC-only analyzer over the ON-DISK text of `uri` (the file must exist), `None` without a PC
-    * backend — the automatic fallback for a file that exists but has no compiled index entry. The
-    * caller decides when to consult it (only for uris [[Analyzer.isDocumentIndexed]] says are not
-    * indexed).
-    */
-  private[mcp] def diskPcAnalyzer(
-      az: Analyzer,
-      root: java.nio.file.Path,
-      uri: DocumentUri
-  ): Option[Analyzer] =
-    val file = root.resolve(uri.value)
-    if !java.nio.file.Files.isRegularFile(file) then None
-    else readFileText(file).flatMap(src => az.bufferOnly(file.toUri, src, uri.value))
-
-  /** The analyzer that can answer about `uri`: the compiled index when it holds the document,
-    * otherwise a PC-only typecheck of the on-disk text (file must exist AND a PC backend must be
-    * available). The `usedPcFallback` flag tells the caller to mark the answer as PC-derived.
-    */
-  private[mcp] def outlineEngine(
-      az: Analyzer,
-      root: java.nio.file.Path,
-      uri: DocumentUri
-  ): (Analyzer, Boolean) =
-    if az.isDocumentIndexed(uri) then (az, false)
-    else
-      diskPcAnalyzer(az, root, uri) match
-        case Some(pc) => (pc, true)
-        case None     => (az, false)
 
   /** A kind-precise reason why `raw` is not a `<wanted>` symbol, replacing the old blanket "not a
     * symbol or an existing file" for values that ARE symbols of the wrong kind. `wanted` is the
@@ -1074,35 +582,6 @@ private[mcp] object McpToolsSupport:
   private[mcp] def error(message: String): Nothing =
     sys.error(message)
 
-  /** Lowercase hex SHA-256 of `bytes` — used as a cheap concurrent-edit guard for
-    * `annotated_source` write mode: a caller reads a file (getting back its `sha256`), edits it,
-    * and passes that hash back as `baseHash`; a mismatch means the file changed on disk meanwhile.
-    */
-  private[mcp] def sha256Hex(bytes: Array[Byte]): String =
-    val digest = java.security.MessageDigest.getInstance("SHA-256").nn.digest(bytes).nn
-    digest.map(b => f"${b & 0xff}%02x").mkString
-
-  /** Uppercase hex MD5, the digest SemanticDB itself stores in `TextDocument.md5` — matching its
-    * algorithm and casing is the whole point, so this is not interchangeable with [[sha256Hex]].
-    */
-  private[mcp] def md5Hex(bytes: Array[Byte]): String =
-    val digest = java.security.MessageDigest.getInstance("MD5").nn.digest(bytes).nn
-    digest.map(b => f"${b & 0xff}%02X").mkString
-
-  /** Has `uri` changed since the compile that produced its SemanticDB?
-    *
-    * `Some(true)` = the file on disk differs from the text the annotations were derived from;
-    * `Some(false)` = they agree; `None` = the index carries no digest for this file, so the
-    * question cannot be answered — reported as absence rather than as "current", which would be a
-    * guess.
-    */
-  private[mcp] def staleAgainstIndex(
-      az: Analyzer,
-      uri: String,
-      currentBytes: Array[Byte]
-  ): Option[Boolean] =
-    az.source.sourceMd5(uri).map(recorded => !recorded.equalsIgnoreCase(md5Hex(currentBytes)))
-
   private[mcp] def tool(
       name: String,
       description: String,
@@ -1186,9 +665,10 @@ private[mcp] object McpToolsGroupA:
           val u = az.symbols.findUsages(symbol, a.pathFilter, relatedKinds)
           val page = u.references.slice(offset.value, offset.value + limit.value)
           val definitionsWithContext =
-            if contextLines > 0 then withContext(root, u.definitions, contextLines) else Nil
+            if contextLines > 0 then SourceContext.withContext(root, u.definitions, contextLines)
+            else Nil
           val referencesWithContext =
-            if contextLines > 0 then withContext(root, page, contextLines) else Nil
+            if contextLines > 0 then SourceContext.withContext(root, page, contextLines) else Nil
           val relatedGroups = u.related.map { g =>
             val locs = g.locations.take(limit.value)
             RelatedGroup(
@@ -1197,7 +677,7 @@ private[mcp] object McpToolsGroupA:
               locationCount = g.locations.size,
               locations = locs.map(loc),
               hits = Option.when(contextLines > 0)(
-                withContext(root, locs, contextLines).map(usageHitOut)
+                SourceContext.withContext(root, locs, contextLines).map(usageHitOut)
               )
             )
           }
@@ -1395,12 +875,7 @@ private[mcp] object McpToolsGroupB:
           val (engine, pcFallback) = a.source match
             case Some(src) =>
               (az.bufferOnly(root.resolve(uri.value).toUri, src, uri.value).getOrElse(az), false)
-            case None =>
-              if az.isDocumentIndexed(uri) then (az, false)
-              else
-                diskPcAnalyzer(az, root, uri) match
-                  case Some(pc) => (pc, true)
-                  case None     => (az, false)
+            case None => outlineEngine(az, root, uri)
           engine.symbols
             .typeAtPosition(uri, validatedArg(SourcePosition.from(a.line, a.character))) match
             case None    => jobj(Some("found" -> J.bool(false)))
@@ -1410,7 +885,7 @@ private[mcp] object McpToolsGroupB:
                 Some("name" -> J.str(t.displayName)),
                 Some("type" -> J.str(t.tpe))
               )
-              if pcFallback then J.objOf(base.obj.toSeq ++ pcFallbackFields(uri.value))
+              if pcFallback then withPcFallback(base, uri.value)
               else base
         }
       ),
@@ -1460,7 +935,7 @@ private[mcp] object McpToolsGroupB:
               val ranges = entry.rangePairs
               val (code, fromDisk) = entry.source match
                 case Some(src) => (Some(src), false)
-                case None      => (readFileText(file), true)
+                case None      => (SourceContext.readFileText(file), true)
               code match
                 case None =>
                   // Distinguish "no PC backend at all" from "this one file has no source": a
@@ -1501,7 +976,7 @@ private[mcp] object McpToolsGroupB:
                       val base = TypedTool.encode(res)
                       val json =
                         if fromDisk && !az.isDocumentIndexed(uri) then
-                          J.objOf(base.obj.toSeq ++ pcFallbackFields(uri.value))
+                          withPcFallback(base, uri.value)
                         else base
                       (json, false)
             }
@@ -1540,7 +1015,7 @@ private[mcp] object McpToolsGroupB:
               val uri = validatedArg(DocumentUri.from(entry.uri))
               val ranges = entry.rangePairs
               val text =
-                entry.source.orElse(readFileText(root.resolve(uri.value)))
+                entry.source.orElse(SourceContext.readFileText(root.resolve(uri.value)))
               text match
                 case None =>
                   FileLiterals(
@@ -1583,7 +1058,7 @@ private[mcp] object McpToolsGroupB:
             val answers = entries.map { entry =>
               val uri = validatedArg(DocumentUri.from(entry.uri))
               val text =
-                entry.source.orElse(readFileText(root.resolve(uri.value)))
+                entry.source.orElse(SourceContext.readFileText(root.resolve(uri.value)))
               text match
                 case None =>
                   FileContracts(
@@ -1617,12 +1092,12 @@ private[mcp] object McpToolsGroupB:
           // so it is only true for a disk read of a uri the index does not know.
           val (code, fromDisk) = a.source match
             case Some(src) => (Some(src), false)
-            case None      => (readFileText(file), !az.isDocumentIndexed(uri))
+            case None      => (SourceContext.readFileText(file), !az.isDocumentIndexed(uri))
           code match
             case None => notFound(s"no source: pass `source` or make ${uri.value} exist on disk")
             case Some(text) =>
               val pos = validatedArg(SourcePosition.from(a.line, a.character))
-              val offset = offsetOf(text, pos.lineValue, pos.characterValue)
+              val offset = SourceContext.offsetOf(text, pos.lineValue, pos.characterValue)
               az.source.holeContext(root, file.toUri, text, uri.value, offset) match
                 case None =>
                   error(
@@ -1631,7 +1106,7 @@ private[mcp] object McpToolsGroupB:
                   )
                 case Some(r) =>
                   val base = TypedTool.encode(r)
-                  if fromDisk then J.objOf(base.obj.toSeq ++ pcFallbackFields(uri.value))
+                  if fromDisk then withPcFallback(base, uri.value)
                   else base
         }
       ),
@@ -1876,7 +1351,7 @@ private[mcp] object McpToolsGroupC:
                 Some("uri" -> J.str(uri.value)),
                 Some("found" -> J.bool(false))
               )
-              if autoFallback.isDefined then J.objOf(base.obj.toSeq ++ pcFallbackFields(uri.value))
+              if autoFallback.isDefined then withPcFallback(base, uri.value)
               else base
             case Some(entries) =>
               val base = jobj(
@@ -1885,7 +1360,7 @@ private[mcp] object McpToolsGroupC:
                 opt(narrowed, "filtered" -> J.bool(true)),
                 Some("outline" -> J.arrOf(entries.map(outlineJson)))
               )
-              if autoFallback.isDefined then J.objOf(base.obj.toSeq ++ pcFallbackFields(uri.value))
+              if autoFallback.isDefined then withPcFallback(base, uri.value)
               else base
         }
       ),
@@ -1932,7 +1407,7 @@ private[mcp] object McpToolsGroupC:
             a.write match
               case Some(edited) =>
                 val previousBytes = java.nio.file.Files.readAllBytes(file).nn
-                val currentHash = sha256Hex(previousBytes)
+                val currentHash = Digests.sha256Hex(previousBytes)
                 val baseHash = a.baseHash.getOrElse("")
                 // What the file said before this call, in the same stripped form the write
                 // persists, so the diff shows the agent's edit and never the annotations.
@@ -1945,7 +1420,7 @@ private[mcp] object McpToolsGroupC:
                     s"annotated_source write rejected: '${uri.value}' changed on disk since " +
                       "baseHash was read (concurrent edit) — read it again and retry"
                   )
-                else if carriesRenderedAnnotations(stripped, previous) then
+                else if RangeRendering.carriesRenderedAnnotations(stripped, previous) then
                   error(
                     s"annotated_source write rejected: '${uri.value}' still carries rendered " +
                       "annotations — `⟹` notes (more `⟹` than the file on disk holds) or the " +
@@ -1965,67 +1440,14 @@ private[mcp] object McpToolsGroupC:
                     "uri" -> J.str(uri.value),
                     "written" -> J.bool(true),
                     "bytesWritten" -> J.num(strippedBytes.length.toDouble),
-                    "sha256" -> J.str(sha256Hex(strippedBytes)),
+                    "sha256" -> J.str(Digests.sha256Hex(strippedBytes)),
                     "changed" -> J.bool(diff.nonEmpty),
                     "diff" -> J.str(diff)
                   )
               case _ =>
-                val rawBytes = java.nio.file.Files.readAllBytes(file).nn
-                val rawText = new String(rawBytes, java.nio.charset.StandardCharsets.UTF_8).nn
-                val rawLines = rawText.split("\n", -1).toIndexedSeq
-                val lines =
-                  if a.docsMode == "strip" then SourceText.stripComments(rawLines) else rawLines
-                annotationsOf(az, root, uri, rawText, lines, a.detailValue) match
-                  case None                             => notFoundUri(uri.value)
-                  case Some((engine, pcFallback, anns)) =>
-                    val symbolsOn = a.symbolsOn
-                    val symbols = if symbolsOn then engine.source.symbolLegend(uri) else Nil
-                    val fmt = a.formatValue
-                    // import-explosion is the compilable rendering of symbols=on (and its diff):
-                    // desugar wildcard / `given` imports into explicit ones so no name enters scope
-                    // invisibly.
-                    val explode =
-                      symbolsOn && (fmt == SourceFormat.Compilable || fmt == SourceFormat.Diff)
-                    val displayLines =
-                      if explode then engine.source.explodeImports(uri, lines) else lines
-                    val res = SourceView.result(
-                      uri.value,
-                      rawLines,
-                      displayLines,
-                      anns,
-                      fmt,
-                      a.annotationsOnlyOn,
-                      symbols,
-                      sentinel = a.sentinelOn
-                    )
-                    // SemanticDB records the MD5 of the text it was compiled from, so a file edited
-                    // since that compile is detectable exactly — and the annotations then describe
-                    // code that is no longer there. Silence would be worse than a stale note: the
-                    // agent would reason from it. Reported only when the index actually carries a
-                    // digest to compare against; a missing one means "cannot tell", not "current".
-                    // Skipped under a PC fallback: pcFallbackFields covers that case, and there is
-                    // no compiled digest at all to compare against.
-                    val staleFields =
-                      if pcFallback then Nil
-                      else
-                        staleAgainstIndex(az, uri.value, rawBytes) match
-                          case Some(true) =>
-                            Seq(
-                              "staleIndex" -> J.bool(true),
-                              "staleHint" -> J.str(
-                                s"'${uri.value}' has changed since it was last compiled: these " +
-                                  "annotations describe the compiled version, so a note may name code " +
-                                  "the file no longer contains. Recompile and call refresh_workspace " +
-                                  "for annotations that match this text."
-                              )
-                            )
-                          case Some(false) => Seq("staleIndex" -> J.bool(false))
-                          case None        => Nil
-                    val pcFields = if pcFallback then pcFallbackFields(uri.value) else Nil
-                    J.objOf(
-                      res.obj.toSeq ++
-                        (("sha256" -> J.str(sha256Hex(rawBytes))) +: (staleFields ++ pcFields))
-                    )
+                RangeRendering.renderFile(az, root, uri, a.viewOptions) match
+                  case None           => notFoundUri(uri.value)
+                  case Some(rendered) => rendered.asJson
         }
       ),
       toolDef(
@@ -2047,7 +1469,7 @@ private[mcp] object McpToolsGroupC:
               az.source.symbolDefinitionRange(sym) match
                 case None               => notFound(raw)
                 case Some((uri, range)) =>
-                  renderRange(az, root, uri, range, a) match
+                  RangeRendering.render(az, root, uri, range, a.viewOptions).map(_.asJson) match
                     case None      => notFoundUri(uri.value)
                     case Some(res) =>
                       note.fold(res)(n => J.objOf(res.obj.toSeq :+ ("note" -> J.str(n))))
@@ -2071,7 +1493,7 @@ private[mcp] object McpToolsGroupC:
           val position = validatedArg(SourcePosition.from(a.line, a.column))
           az.source.enclosingDefinitionRange(uri, position) match
             case Some((_, range)) =>
-              renderRange(az, root, uri, range, a) match
+              RangeRendering.render(az, root, uri, range, a.viewOptions).map(_.asJson) match
                 case None      => notFoundUri(uri.value)
                 case Some(res) => res
             case None =>
@@ -2085,7 +1507,7 @@ private[mcp] object McpToolsGroupC:
                 SourceRange.from(startLine, 0, math.max(endLine, startLine + 1), 0).toOption match
                   case None        => notFoundUri(uri.value)
                   case Some(range) =>
-                    renderRange(az, root, uri, range, a) match
+                    RangeRendering.render(az, root, uri, range, a.viewOptions).map(_.asJson) match
                       case None      => notFoundUri(uri.value)
                       case Some(res) =>
                         val fallbackNote =
@@ -2205,7 +1627,8 @@ private[mcp] object McpToolsGroupD:
             catch
               case e: java.util.regex.PatternSyntaxException =>
                 error(s"invalid regex '$query': ${e.getMessage}")
-          val hits = scalaFilesUnder(root)
+          val hits = SourceContext
+            .scalaFilesUnder(root)
             .filter(keep)
             .iterator
             .flatMap { uri =>
@@ -2453,7 +1876,7 @@ private[mcp] object McpToolsGroupD:
                             Some("location" -> J.str(loc(occ.location))),
                             Some(
                               "snippet" -> J.str(
-                                sourceSnippet(root, occ.location).getOrElse("")
+                                SourceContext.sourceSnippet(root, occ.location).getOrElse("")
                               )
                             )
                           )
@@ -2521,7 +1944,9 @@ private[mcp] object McpToolsGroupD:
                             Some("error" -> J.str(err))
                           )
                         case Right(range) =>
-                          renderRangeEnriched(az, root, uri, range, argsWithDefaultDetail) match
+                          RangeRendering
+                            .renderEnriched(az, root, uri, range, argsWithDefaultDetail.viewOptions)
+                            .map(_.asJson) match
                             case None =>
                               jobj(
                                 Some("target" -> J.str(entry.target)),

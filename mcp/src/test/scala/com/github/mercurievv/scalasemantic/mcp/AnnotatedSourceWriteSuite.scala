@@ -2,6 +2,7 @@ package com.github.mercurievv.scalasemantic.mcp
 
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
+import com.github.mercurievv.scalasemantic.analysis.source.Digests
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import io.circe.Json
@@ -43,11 +44,11 @@ class AnnotatedSourceWriteSuite extends munit.FunSuite:
     val _ = call(root, J.obj("uri" -> "Foo.scala", "write" -> edited))
     assertEquals(Files.readString(root.resolve("Foo.scala")), original)
 
-  // `McpToolsSupport.sha256Hex` is the exact function write mode checks `baseHash` against — used
+  // `Digests.sha256Hex` is the exact function write mode checks `baseHash` against — used
   // here directly rather than via a read, since annotated_source's READ branch needs a real
   // SemanticDB index (out of scope for these write-mode-only tests, which use an empty index).
   private def hashOf(root: Path, name: String): String =
-    McpToolsSupport.sha256Hex(Files.readAllBytes(root.resolve(name)).nn)
+    Digests.sha256Hex(Files.readAllBytes(root.resolve(name)).nn)
 
   test("baseHash computed from the file's current content is accepted by a write"):
     val root = Files.createTempDirectory("ss-annotated-write-hash").nn

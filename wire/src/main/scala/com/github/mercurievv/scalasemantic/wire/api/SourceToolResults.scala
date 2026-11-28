@@ -5,8 +5,9 @@ import sttp.tapir.Schema.annotations.description
 import sttp.tapir.SchemaType
 
 // Wire shapes of the source/position tools. Unlike the typed tools (see `TypedTool`), these tools
-// still build their JSON with shared helpers (`SourceView.result`, `renderRange`, …) that several
-// goldens pin, so the types here describe that wire shape for `outputSchema` only. Conformance
+// return analysis-side source models (`RenderedFile`, `RenderedRange`, encoded in `AnalysisCodecs`)
+// or JSON built by shared helpers that several goldens pin, so the types here describe that wire
+// shape for `outputSchema` only. Conformance
 // tests run the real tools and validate their output against these schemas, so the two cannot
 // drift apart unnoticed.
 

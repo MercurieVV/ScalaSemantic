@@ -92,6 +92,20 @@ object SourceDiff:
 
     walk(0, 0, Nil)
 
+  /** The inclusive `[start, end]` line windows of the hunks around the `changed` indices
+    * (ascending) of an `n`-line op list: each changed index padded with `context` lines on both
+    * sides, clamped to `[0, n - 1]`, and windows that overlap or touch merged into one.
+    */
+  def windows(changed: List[Int], n: Int, context: Int): List[(Int, Int)] =
+    changed
+      .map(i => (math.max(0, i - context), math.min(n - 1, i + context)))
+      .foldLeft(List.empty[(Int, Int)]) { (acc, r) =>
+        acc match
+          case (s0, e0) :: tail if r._1 <= e0 + 1 => (s0, math.max(e0, r._2)) :: tail
+          case _                                  => r :: acc
+      }
+      .reverse
+
   /** Group the ops into `@@` hunks, each padded with `context` unchanged lines, merging hunks whose
     * context would overlap or touch.
     */
@@ -102,15 +116,7 @@ object SourceDiff:
     }
     if changed.isEmpty then ""
     else
-      val n = ops.size
-      val ranges = changed
-        .map(i => (math.max(0, i - context), math.min(n - 1, i + context)))
-        .foldLeft(List.empty[(Int, Int)]) { (acc, r) =>
-          acc match
-            case (s0, e0) :: tail if r._1 <= e0 + 1 => (s0, math.max(e0, r._2)) :: tail
-            case _                                  => r :: acc
-        }
-        .reverse
+      val ranges = windows(changed, ops.size, context)
       val header = s"--- $path (on disk)\n+++ $path (written)"
       val rendered = ranges.map { (s, e) =>
         val before = ops.take(s)

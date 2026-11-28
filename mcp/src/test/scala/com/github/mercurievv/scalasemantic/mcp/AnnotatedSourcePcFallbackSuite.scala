@@ -2,6 +2,7 @@ package com.github.mercurievv.scalasemantic.mcp
 
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
+import com.github.mercurievv.scalasemantic.analysis.source.Digests
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
@@ -54,7 +55,7 @@ class AnnotatedSourcePcFallbackSuite extends munit.FunSuite:
     val uri = "Foo.scala"
     val source = "object Foo:\n  def bar = 1\n"
     java.nio.file.Files.writeString(root.resolve(uri), source)
-    val md5 = McpToolsSupport.md5Hex(source.getBytes(java.nio.charset.StandardCharsets.UTF_8).nn)
+    val md5 = Digests.md5Hex(source.getBytes(java.nio.charset.StandardCharsets.UTF_8).nn)
     val docs = Vector(s.TextDocument(uri = uri, md5 = md5))
     val tools = Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex(docs))), root)
     val res = tools
