@@ -25,23 +25,11 @@ object SourceToolSchemas:
   private def schema[A](using s: Schema[A]): Json = OutputSchema.of[A]
 
   private val schemaOf: Map[String, Json] =
-    import OutlineSchemas.given
-    val notFound = Schema.derived[NotFoundResult]
-    val uriNotFound = Schema.derived[UriNotFound]
-    val sourceView = Schema.derived[SourceViewResult]
     Map(
       "type_at_position" -> schema(using
         Alternatives.of(List(Schema.derived[PositionHit], Schema.derived[PositionMissing]))
       ),
-      "search_text" -> schema[SearchTextResult],
-      "document_outline" -> schema(using
-        Alternatives.of(List(Schema.derived[DocumentOutlineResult], uriNotFound))
-      ),
-      "annotated_source" -> schema(using
-        Alternatives.of(List(sourceView, Schema.derived[SourceWriteResult], uriNotFound))
-      ),
-      "symbol_source" -> schema(using Alternatives.of(List(sourceView, notFound, uriNotFound))),
-      "source_around_position" -> schema(using Alternatives.of(List(sourceView, uriNotFound)))
+      "search_text" -> schema[SearchTextResult]
     )
 
   private lazy val all: Map[String, Json] =
@@ -80,7 +68,6 @@ object AnalysisToolSchemas:
         Alternatives.of(List(Schema.derived[ValueFlowOut], Schema.derived[PositionMissing]))
       ),
       "smart_code_duplications" -> schema[DuplicationsResult],
-      "source_ranges" -> schema[SourceRangesResult],
       "literal_tokens" -> schema[LiteralResult],
       "contract_clauses" -> schema[ContractResult],
       "resolve_references" -> schema[ReferenceResult],

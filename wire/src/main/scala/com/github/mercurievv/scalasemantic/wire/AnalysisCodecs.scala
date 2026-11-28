@@ -82,10 +82,16 @@ object AnalysisCodecs:
   given Schema[HoleContextResult] = Schema.derived
 
   // ---- source views (annotated_source, symbol_source, source_around_position, source_ranges) --
-  // Encoded through their `outputSchema` type `api.SourceViewResult`, so the two cannot disagree;
-  // each flag carries its reader-facing hint and is an absent key when it does not apply.
-  given Encoder.AsObject[api.SourceViewResult] =
-    Encoder.AsObject.derived[api.SourceViewResult].mapJsonObject(_.filter((_, v) => !v.isNull))
+  // A rendered view on the wire is an `api.SourceViewResult` (its encoder and schema derive from
+  // that one type); each flag carries its reader-facing hint and is absent when it does not apply.
+
+  /** The wire shape of a rendered slice of a file. */
+  def sourceView(r: RenderedRange): api.SourceViewResult =
+    sourceViewOut(r.view, r.pcFallback, None, None)
+
+  /** The wire shape of a rendered whole file, with its digest and staleness. */
+  def sourceView(f: RenderedFile): api.SourceViewResult =
+    sourceViewOut(f.view, f.pcFallback, Some(f.sha256), f.stale)
 
   private def sourceViewOut(
       v: RenderedView,
@@ -106,16 +112,6 @@ object AnalysisCodecs:
       pcFallbackHint = Option.when(pcFallback)(pcFallbackHint(v.uri)),
       note = None
     )
-
-  given Encoder.AsObject[RenderedRange] =
-    Encoder
-      .AsObject[api.SourceViewResult]
-      .contramapObject(r => sourceViewOut(r.view, r.pcFallback, None, None))
-
-  given Encoder.AsObject[RenderedFile] =
-    Encoder
-      .AsObject[api.SourceViewResult]
-      .contramapObject(f => sourceViewOut(f.view, f.pcFallback, Some(f.sha256), f.stale))
 
   /** Why a PC-fallback answer about `uri` may have gaps (`pcFallbackHint` on the wire). */
   def pcFallbackHint(uri: String): String =

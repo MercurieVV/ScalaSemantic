@@ -9,6 +9,14 @@ import sttp.tapir.Schema
 
 import JOps.*
 
+/** Why a typed tool did not answer: `message` is the plain error text the client sees, `details`
+  * optional structured context (compact JSON, appended to the text on its own line).
+  */
+final case class ToolFailure(message: String, details: Option[Json])
+
+object ToolFailure:
+  def of(message: String): ToolFailure = ToolFailure(message, None)
+
 /** A [[Tool]] whose arguments and result are typed values: circe decodes the request and encodes
   * the reply, tapir derives the `inputSchema` and the `outputSchema` from the same two types.
   * `None` fields are dropped from the wire (matches the hand-built `jobj`/`opt` convention); empty
@@ -31,15 +39,16 @@ object TypedTool:
 
   /** Input- and output-typed tool. A field is `required` in the derived `inputSchema` unless it is
     * an `Option`; a missing or mistyped argument fails with one message naming the field. Arguments
-    * the schema does not declare are ignored (and logged, see [[warnUnknownArgs]]).
+    * the schema does not declare are ignored (and logged, see [[warnUnknownArgs]]). A `Left` answer
+    * is a tool error (`isError: true`, text `error: <message>`), never a protocol error.
     */
-  def of[In, Out](name: String, description: String)(run: In => Out)(using
+  def of[In, Out](name: String, description: String)(run: In => Either[ToolFailure, Out])(using
       dec: Decoder[In],
       inSchema: Schema[In],
       enc: Encoder[Out],
       outSchema: Schema[Out]
   ): Tool =
-    withArgs[In](name, description)(in => encode(run(in)))
+    withArgs[In](name, description)(in => run(in).fold(failed, encode(_)))
       .copy(outputSchema = Some(OutputSchema.of[Out]))
 
   /** Input-typed tool whose result is still built by hand (its `outputSchema`, if any, is attached
@@ -61,6 +70,9 @@ object TypedTool:
     )
 
   def encode[A](a: A)(using enc: Encoder[A]): Json = enc(a).deepDropNullValues
+
+  private def failed(f: ToolFailure): Nothing =
+    McpToolsSupport.error(f.details.fold(f.message)(d => s"${f.message}\n${d.noSpaces}"))
 
   /** Arguments every tool accepts without declaring them (see [[ResultShaping]]). */
   private val SharedArgs: Set[String] = Set("fields", "countOnly", "limit")

@@ -86,11 +86,15 @@ class SymbolResolutionSuite extends munit.FunSuite:
     // A root outside the project: the file exists on disk, but the index has no document for it
     // and this analyzer has no presentation compiler to fall back to.
     val tmp = java.nio.file.Files.createTempDirectory("symres").nn
-    java.nio.file.Files.writeString(tmp.resolve("Loose.scala"), "class Loose\n")
-    assertEquals(
-      SymbolResolution.typeSymbol(az, tmp, "Loose.scala"),
-      Left(ResolutionError.FileNotIndexed("Loose.scala"))
-    )
+    val loose = java.nio.file.Files.writeString(tmp.resolve("Loose.scala"), "class Loose\n").nn
+    try
+      assertEquals(
+        SymbolResolution.typeSymbol(az, tmp, "Loose.scala"),
+        Left(ResolutionError.FileNotIndexed("Loose.scala"))
+      )
+    finally
+      val _ = java.nio.file.Files.deleteIfExists(loose)
+      val _ = java.nio.file.Files.deleteIfExists(tmp)
 
   test("each error reads as its plain message"):
     val sym = "com/github/mercurievv/scalasemantic/analysis/NoSuchThing#"

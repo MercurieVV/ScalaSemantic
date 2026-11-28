@@ -48,12 +48,22 @@ object Lookup:
     case Ambiguous(names) => Encoder[CandidatesResult].apply(CandidatesResult.of(names))
 
   given [A](using found: Schema[A]): Schema[Lookup[A]] =
-    Schema(
-      SchemaType.SCoproduct[Lookup[A]](
-        List(found, Schema.derived[NotFoundResult], Schema.derived[CandidatesResult]),
-        None
-      )(_ => None)
+    Untagged.schema(
+      List(found, Schema.derived[NotFoundResult], Schema.derived[CandidatesResult])
     )
+
+/** The schema of an untagged union: the wire value is exactly one of the alternatives' own objects.
+  * An alternative that is itself a union contributes its alternatives, so nesting two untagged
+  * unions stays one flat `oneOf`.
+  */
+object Untagged:
+  def schema[A](alts: List[Schema[?]]): Schema[A] =
+    val flat = alts.flatMap(s =>
+      s.schemaType match
+        case SchemaType.SCoproduct(subs, _) => subs
+        case _                              => List(s)
+    )
+    Schema(SchemaType.SCoproduct[A](flat, None)(_ => None))
 
 /** How a source location is written on the wire: the compact `uri:line:col` string (0-based). */
 object Locations:

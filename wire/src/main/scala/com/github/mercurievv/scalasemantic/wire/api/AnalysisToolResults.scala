@@ -129,33 +129,3 @@ final case class DuplicationsResult(
     @description("the same groups with source (with showSource: true)")
     groupsSource: Option[List[DuplicateSourceGroup]]
 ) derives Schema
-
-/** `source_ranges`: one answer per requested range. */
-sealed trait RangeAnswer derives Schema
-
-/** A resolved slice. */
-final case class RangeSlice(
-    @description("document uri") uri: String,
-    @description("always enriched") format: String,
-    @description("number of compiler notes in `source`") annotationCount: Int,
-    @description("how to read `source`") legend: String,
-    @description("the gutter-numbered, annotated lines") source: String,
-    @description("the target as requested") target: String,
-    @description("`start-end` as requested") requestedRange: String,
-    @description("always true") found: Boolean,
-    @description("true when answered by the presentation compiler") pcFallback: Option[Boolean],
-    @description("why the answer may have gaps (with pcFallback)") pcFallbackHint: Option[String]
-) extends RangeAnswer derives Schema
-
-/** A target or range that did not resolve. */
-final case class RangeMissing(
-    @description("the target as requested") target: String,
-    @description("`start-end` as requested") requestedRange: Option[String],
-    @description("always false") found: Boolean,
-    @description("why it did not resolve") error: String
-) extends RangeAnswer derives Schema
-
-final case class SourceRangesResult(
-    @description("the query as given") query: String,
-    @description("one entry per requested range, in order") results: List[RangeAnswer]
-) derives Schema

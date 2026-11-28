@@ -7,6 +7,7 @@ import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import com.github.mercurievv.scalasemantic.wire.api.*
 import io.circe.Json
 
+import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 
@@ -39,7 +40,8 @@ class SourceToolSchemaSuite extends munit.FunSuite:
       "document_outline",
       "annotated_source",
       "symbol_source",
-      "source_around_position"
+      "source_around_position",
+      "source_ranges"
     ).foreach(n => assert(tool(n).outputSchema.isDefined, n))
 
   test("type_at_position: a hit and a miss conform"):
@@ -86,3 +88,66 @@ class SourceToolSchemaSuite extends munit.FunSuite:
       val chars = J.write(tool(n).outputSchema.getOrElse(fail(n))).length
       println(s"$n outputSchema: $chars chars")
       assert(chars < 3500, s"$n schema is $chars chars")
+
+  test("source_ranges conforms: a slice, a bad range and an unresolved target in one query"):
+    val res = check("source_ranges", "query" -> s"$Parts[9-12;0-0];no.such.Target[1-2]")
+    val found = res("results").arr.map(_("found").bool).toList
+    assertEquals(found, List(true, false, false))
+
+  test("source_ranges: an unresolved target does not fail the others"):
+    val res = check("source_ranges", "query" -> s"no/such/File.scala[1-2];$Parts[1-1]")
+    assertEquals(res("results").arr.map(_("found").bool).toList, List(false, true))
+
+  private def response(tools: List[Tool], name: String, args: Json): Json =
+    val req = J.obj(
+      "jsonrpc" -> "2.0",
+      "id" -> 1,
+      "method" -> "tools/call",
+      "params" -> J.obj("name" -> name, "arguments" -> args)
+    )
+    Mcp.handle(req, tools).getOrElse(fail("no response"))
+
+  test("a typed tool's Left(ToolFailure) is an isError result carrying the plain message"):
+    val failing = TypedTool.of[SourceRangesArgs, SourceRangesResult]("failing", "always fails")(_ =>
+      Left(ToolFailure("boom: no such thing", None))
+    )
+    val raised = intercept[RuntimeException](failing.run(J.obj("query" -> "x")))
+    assertEquals(raised.getMessage, "boom: no such thing")
+    // …and through the server, a real tool's Left is an error result with exactly that text.
+    val r = response(tools, "source_ranges", J.obj("query" -> "Foo.scala[oops"))
+    assertEquals(r("result")("isError").bool, true)
+    assert(r("result")("content")(0)("text").str.startsWith("error: source_ranges: "), J.write(r))
+
+  test("source tools: bad arguments are isError results, never protocol errors"):
+    List(
+      "source_ranges" -> J.obj("query" -> "Foo.scala[oops"),
+      "document_outline" -> J.obj("uri" -> Parts, "maxDepth" -> 0),
+      "source_around_position" -> J.obj("file" -> Parts, "line" -> -1, "column" -> 0),
+      "annotated_source" -> J.obj("uri" -> ""),
+      "symbol_source" -> J.obj("symbol" -> 5)
+    ).foreach { (name, args) =>
+      val r = response(tools, name, args)
+      assert(r.obj.get("error").isEmpty, s"$name: ${J.write(r)}")
+      assertEquals(r("result")("isError").bool, true, name)
+      assert(r("result")("content")(0)("text").str.startsWith("error: "), name)
+    }
+
+  test("empty index → typed result carries emptyIndexHint"):
+    val tmp = Files.createTempDirectory("empty-index").nn
+    try
+      val empty =
+        Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject(tmp.toString))), tmp)
+      List(
+        "document_outline" -> J.obj("uri" -> "Missing.scala"),
+        "annotated_source" -> J.obj("uri" -> "Missing.scala"),
+        "symbol_source" -> J.obj("symbol" -> "no/such/Symbol#"),
+        "source_around_position" -> J.obj("file" -> "Missing.scala", "line" -> 1, "column" -> 1)
+      ).foreach { (name, args) =>
+        val t = empty.find(_.name == name).getOrElse(fail(s"no $name"))
+        val res = t.run(args)
+        assert(res.obj.contains("indexEmptyHint"), s"$name: ${J.write(res).take(300)}")
+        val schema = t.outputSchema.getOrElse(fail(s"$name has no outputSchema"))
+        assertEquals(SchemaConformance.violations(schema, res), Nil, name)
+      }
+    finally
+      val _ = Files.deleteIfExists(tmp)
