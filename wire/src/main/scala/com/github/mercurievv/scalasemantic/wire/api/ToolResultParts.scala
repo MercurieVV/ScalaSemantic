@@ -1,6 +1,8 @@
 package com.github.mercurievv.scalasemantic.wire.api
 
 import io.circe.Encoder
+import io.circe.Json
+import sttp.tapir.FieldName
 import sttp.tapir.Schema
 import sttp.tapir.Schema.annotations.description
 import sttp.tapir.SchemaType
@@ -51,6 +53,83 @@ object Lookup:
     Untagged.schema(
       List(found, Schema.derived[NotFoundResult], Schema.derived[CandidatesResult])
     )
+
+/** The two outcomes of a tool whose miss is an answer, not an error: the value, or
+  * `{symbol, found:false}`. Untagged, like [[Lookup]] without its ambiguous case.
+  */
+enum OrNotFound[+A]:
+  case Found(value: A)
+  case Missing(symbol: String)
+
+object OrNotFound:
+  given [A](using enc: Encoder[A]): Encoder[OrNotFound[A]] = Encoder.instance:
+    case Found(a)   => enc(a)
+    case Missing(s) => Encoder[NotFoundResult].apply(NotFoundResult(s, found = false))
+
+  given [A](using found: Schema[A]): Schema[OrNotFound[A]] =
+    Untagged.schema(List(found, Schema.derived[NotFoundResult]))
+
+/** The answer of a tool whose miss is `{found:false}` with nothing else to say: the value, or
+  * [[PositionMissing]]. Untagged.
+  */
+enum Presence[+A]:
+  case Found(value: A)
+  case Absent
+
+object Presence:
+  given [A](using enc: Encoder[A]): Encoder[Presence[A]] = Encoder.instance:
+    case Found(a) => enc(a)
+    case Absent   => Encoder[PositionMissing].apply(PositionMissing(found = false))
+
+  given [A](using found: Schema[A]): Schema[Presence[A]] =
+    Untagged.schema(List(found, Schema.derived[PositionMissing]))
+
+/** `value` as answered, or answered by the presentation compiler from the on-disk text of a file
+  * the index does not hold: then `pcFallback: true` and the hint follow the value's own fields.
+  */
+enum PcFallback[+A]:
+  case Plain(value: A)
+  case Marked(value: A, pcFallbackHint: String)
+
+object PcFallback:
+  /** `value`, marked when `pcFallbackHint` is set. */
+  def of[A](value: A, pcFallbackHint: Option[String]): PcFallback[A] =
+    pcFallbackHint.fold[PcFallback[A]](Plain(value))(Marked(value, _))
+
+  given [A](using enc: Encoder.AsObject[A]): Encoder.AsObject[PcFallback[A]] =
+    Encoder.AsObject.instance:
+      case Plain(v)     => enc.encodeObject(v)
+      case Marked(v, h) =>
+        enc.encodeObject(v).add("pcFallback", Json.True).add("pcFallbackHint", Json.fromString(h))
+
+  /** `A`'s fields followed by the two optional marks. */
+  given [A](using s: Schema[A]): Schema[PcFallback[A]] = s.schemaType match
+    case SchemaType.SProduct(fields) =>
+      val own = fields.map(f =>
+        SchemaType.SProductField[PcFallback[A], f.FieldType](f.name, f.schema, _ => None)
+      )
+      Schema(SchemaType.SProduct(own ++ marks[PcFallback[A]]), description = s.description)
+    case _ => s.as[PcFallback[A]]
+
+  private def marks[T]: List[SchemaType.SProductField[T]] = List(
+    SchemaType.SProductField[T, Option[Boolean]](
+      FieldName("pcFallback"),
+      Schema.schemaForBoolean.asOption
+        .description("true when answered by the presentation compiler (file not in the index)"),
+      _ => None
+    ),
+    SchemaType.SProductField[T, Option[String]](
+      FieldName("pcFallbackHint"),
+      Schema.schemaForString.asOption.description("why the answer may have gaps (with pcFallback)"),
+      _ => None
+    )
+  )
+
+/** A `Double` as the results have always been written: a whole value without its `.0`. */
+object CompactNumbers:
+  given Encoder[Double] = Encoder.instance(d =>
+    if d.isWhole && math.abs(d) < 1e15 then Json.fromLong(d.toLong) else Json.fromDoubleOrNull(d)
+  )
 
 /** The schema of an untagged union: the wire value is exactly one of the alternatives' own objects.
   * An alternative that is itself a union contributes its alternatives, so nesting two untagged

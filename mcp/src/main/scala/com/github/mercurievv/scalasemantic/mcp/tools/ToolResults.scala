@@ -3,6 +3,7 @@ package com.github.mercurievv.scalasemantic.mcp.tools
 import com.github.mercurievv.scalasemantic.mcp.ToolFailure
 import com.github.mercurievv.scalasemantic.model.ResolutionError
 import com.github.mercurievv.scalasemantic.wire.api.Lookup
+import com.github.mercurievv.scalasemantic.wire.api.OrNotFound
 import io.circe.Json
 
 /** How a tool's outcome becomes its MCP result. A symbol argument that did not resolve is a
@@ -13,7 +14,7 @@ import io.circe.Json
 object ToolResults:
 
   /** The tool error for a symbol argument that did not resolve: its plain message. */
-  def failure(e: ResolutionError): ToolFailure = ToolFailure(ResolutionError.message(e), None)
+  def failure(e: ResolutionError): ToolFailure = ToolFailure(ResolutionError.message(e))
 
   /** `f` of the resolved value; a failure `answered` covers is that answer, any other one the tool
     * failure carrying its message.
@@ -36,9 +37,11 @@ object ToolResults:
 
   /** For tools whose miss is an empty answer rather than an error: `{symbol, found:false}`. */
   def orNotFound[A, B](e: Either[ResolutionError, A])(
-      f: A => Lookup[B]
-  ): Either[ToolFailure, Lookup[B]] =
-    resolved[A, Lookup[B]](e) { case ResolutionError.NotFound(query) => Lookup.Missing(query) }(f)
+      f: A => OrNotFound[B]
+  ): Either[ToolFailure, OrNotFound[B]] =
+    resolved[A, OrNotFound[B]](e) { case ResolutionError.NotFound(query) =>
+      OrNotFound.Missing(query)
+    }(f)
 
   /** Why a `source_ranges` target did not resolve, as the `error` of its entry (an answer of its
     * own, so one failing target never fails the others).
@@ -46,10 +49,6 @@ object ToolResults:
   def unresolvedTarget(target: String, e: ResolutionError): String = e match
     case ResolutionError.NotFound(_) => s"could not resolve target '$target' to a file or symbol"
     case other                       => ResolutionError.message(other)
-
-  /** `{symbol, found:false}`: the symbol did not resolve. */
-  def notFound(symbol: String): Json =
-    Json.obj("symbol" -> Json.fromString(symbol), "found" -> Json.False)
 
   /** `{uri, found:false}`: the document is not on disk or not readable. */
   def notFoundUri(uri: String): Json =

@@ -9,13 +9,10 @@ import sttp.tapir.Schema
 
 import JOps.*
 
-/** Why a typed tool did not answer: `message` is the plain error text the client sees, `details`
-  * optional structured context (compact JSON, appended to the text on its own line).
+/** Why a typed tool did not answer: `message` is the plain error text the client sees (an `isError`
+  * result reading `error: <message>`).
   */
-final case class ToolFailure(message: String, details: Option[Json])
-
-object ToolFailure:
-  def of(message: String): ToolFailure = ToolFailure(message, None)
+final case class ToolFailure(message: String)
 
 /** A [[Tool]] whose arguments and result are typed values: circe decodes the request and encodes
   * the reply, tapir derives the `inputSchema` and the `outputSchema` from the same two types.
@@ -72,7 +69,7 @@ object TypedTool:
   def encode[A](a: A)(using enc: Encoder[A]): Json = enc(a).deepDropNullValues
 
   private def failed(f: ToolFailure): Nothing =
-    McpToolsSupport.error(f.details.fold(f.message)(d => s"${f.message}\n${d.noSpaces}"))
+    McpToolsSupport.error(f.message)
 
   /** Arguments every tool accepts without declaring them (see [[ResultShaping]]). */
   private val SharedArgs: Set[String] = Set("fields", "countOnly", "limit")

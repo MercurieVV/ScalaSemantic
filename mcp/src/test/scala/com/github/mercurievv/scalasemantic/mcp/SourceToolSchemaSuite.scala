@@ -79,6 +79,11 @@ class SourceToolSchemaSuite extends munit.FunSuite:
     check("source_around_position", "file" -> Parts, "line" -> 9, "column" -> 5)
     check("source_around_position", "file" -> "no/such/File.scala", "line" -> 1, "column" -> 1)
 
+  test("symbol_source's schema lists only what it answers: no candidates alternative"):
+    val s = J.write(tool("symbol_source").outputSchema.getOrElse(fail("no schema")))
+    assert(!s.contains("candidates"), s.take(400))
+    assert(s.contains("\"found\""), s.take(400))
+
   test("document_outline's schema is recursive through a $ref into $defs"):
     val s = J.write(tool("document_outline").outputSchema.getOrElse(fail("no schema")))
     assert(s.contains("$defs") && s.contains("$ref"), s.take(400))
@@ -109,7 +114,7 @@ class SourceToolSchemaSuite extends munit.FunSuite:
 
   test("a typed tool's Left(ToolFailure) is an isError result carrying the plain message"):
     val failing = TypedTool.of[SourceRangesArgs, SourceRangesResult]("failing", "always fails")(_ =>
-      Left(ToolFailure("boom: no such thing", None))
+      Left(ToolFailure("boom: no such thing"))
     )
     val raised = intercept[RuntimeException](failing.run(J.obj("query" -> "x")))
     assertEquals(raised.getMessage, "boom: no such thing")
@@ -141,7 +146,8 @@ class SourceToolSchemaSuite extends munit.FunSuite:
         "document_outline" -> J.obj("uri" -> "Missing.scala"),
         "annotated_source" -> J.obj("uri" -> "Missing.scala"),
         "symbol_source" -> J.obj("symbol" -> "no/such/Symbol#"),
-        "source_around_position" -> J.obj("file" -> "Missing.scala", "line" -> 1, "column" -> 1)
+        "source_around_position" -> J.obj("file" -> "Missing.scala", "line" -> 1, "column" -> 1),
+        "source_ranges" -> J.obj("query" -> "Missing.scala[1-2]")
       ).foreach { (name, args) =>
         val t = empty.find(_.name == name).getOrElse(fail(s"no $name"))
         val res = t.run(args)

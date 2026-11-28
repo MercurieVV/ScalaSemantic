@@ -22,8 +22,8 @@ class AnalysisToolSchemaSuite extends munit.FunSuite:
     scala.concurrent.duration.Duration(180, "s")
 
   private val root: Path = Paths.get(".")
-  private val tools: List[Tool] =
-    Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
+  private val az = Analyzer(AnalysisContext(SemanticIndex.fromProject(".")))
+  private val tools: List[Tool] = Mcp.toolsFor(az, root)
   private val Parts =
     SemSym.mainFile("ToolResultParts.scala")
 
@@ -200,3 +200,73 @@ class AnalysisToolSchemaSuite extends munit.FunSuite:
       val chars = J.write(tool(n).outputSchema.getOrElse(fail(n))).length
       println(s"$n outputSchema: $chars chars")
       assert(chars < 4000, s"$n schema is $chars chars")
+
+  private val AnalysisTools = List(
+    "type_at_position",
+    "resolve_references",
+    "literal_tokens",
+    "contract_clauses",
+    "hole_context",
+    "structure",
+    "value_flow",
+    "smart_code_duplications",
+    "search_text"
+  )
+
+  test("analysis tools derive their outputSchema from their result type (TypedTool.of)"):
+    // McpTools.all is the tool list before Mcp attaches any hand-written schema.
+    val raw = McpTools.all(az, root)
+    AnalysisTools.foreach: n =>
+      assert(raw.find(_.name == n).flatMap(_.outputSchema).isDefined, s"$n has no derived schema")
+
+  test("the schemas of the PC-fallback answers declare the pcFallback fields"):
+    List("type_at_position", "resolve_references", "hole_context").foreach: n =>
+      val s = J.write(tool(n).outputSchema.getOrElse(fail(n)))
+      assert(s.contains("\"pcFallbackHint\""), s"$n: ${s.take(300)}")
+
+  private def response(name: String, args: Json): Json =
+    val req = J.obj(
+      "jsonrpc" -> "2.0",
+      "id" -> 1,
+      "method" -> "tools/call",
+      "params" -> J.obj("name" -> name, "arguments" -> args)
+    )
+    Mcp.handle(req, tools).getOrElse(fail("no response"))
+
+  test("analysis tools: bad arguments are isError results, never protocol errors"):
+    List(
+      "type_at_position" -> J.obj("uri" -> "", "line" -> 0, "character" -> 0),
+      "resolve_references" -> J.obj("files" -> J.arr()),
+      "literal_tokens" -> J.obj("files" -> J.arr()),
+      "contract_clauses" -> J.obj("files" -> J.arr()),
+      "hole_context" -> J.obj("uri" -> "", "line" -> 0, "character" -> 0),
+      "structure" -> J.obj("limit" -> 0),
+      "value_flow" -> J.obj("symbol" -> Parts, "maxDepth" -> 0),
+      "smart_code_duplications" -> J.obj("minSize" -> 0),
+      "search_text" -> J.obj("query" -> "(", "regex" -> true)
+    ).foreach { (name, args) =>
+      val r = response(name, args)
+      assert(r.obj.get("error").isEmpty, s"$name: ${J.write(r)}")
+      assertEquals(r("result")("isError").bool, true, name)
+      assert(r("result")("content")(0)("text").str.startsWith("error: "), name)
+    }
+
+  test("analysis tools: a failure's text is unchanged by typing the result"):
+    def text(name: String, args: Json): String =
+      response(name, args)("result")("content")(0)("text").str
+    assertEquals(
+      text("resolve_references", J.obj("files" -> J.arr())),
+      "error: resolve_references: `files` must hold at least one {uri, ranges} object"
+    )
+    assertEquals(
+      text("literal_tokens", J.obj("files" -> J.arr())),
+      "error: literal_tokens: `files` must hold at least one {uri} object"
+    )
+    assertEquals(
+      text("contract_clauses", J.obj("files" -> J.arr())),
+      "error: contract_clauses: `files` must hold at least one {uri} object"
+    )
+    assert(
+      text("search_text", J.obj("query" -> "(", "regex" -> true))
+        .startsWith("error: invalid regex '(': ")
+    )

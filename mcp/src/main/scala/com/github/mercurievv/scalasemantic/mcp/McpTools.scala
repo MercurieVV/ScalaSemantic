@@ -7,7 +7,6 @@ import com.github.mercurievv.scalasemantic.analysis.source.*
 import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
 import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolResolution
 import com.github.mercurievv.scalasemantic.mcp.tools.ToolResults
-import com.github.mercurievv.scalasemantic.mcp.tools.ToolResults.notFound
 import com.github.mercurievv.scalasemantic.mcp.tools.ToolResults.notFoundUri
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.model.*
@@ -17,13 +16,10 @@ import com.github.mercurievv.scalasemantic.model.InputTypes.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs
 import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs.given
+import com.github.mercurievv.scalasemantic.wire.api
 import com.github.mercurievv.scalasemantic.wire.api.*
+import cats.syntax.all.*
 import io.circe.Json
-
-/** One `search_text` hit: a plain (not symbol-resolved) match of the query on `line` (0-based) of
-  * `uri`, with the full matching line's text.
-  */
-private[mcp] case class SearchTextHit(uri: String, line: Int, text: String)
 
 /** The analysis tools exposed over MCP, with token-lean JSON rendering.
   *
@@ -138,15 +134,9 @@ private[mcp] object McpToolsSupport:
 
   private[mcp] def loc(l: Location): String = Locations.format(l)
 
-  /** The `pcFallback`/`pcFallbackHint` field pair marking an answer derived from a PC-only
-    * typecheck of the on-disk file rather than the project's compiled index.
-    */
-  private[mcp] def pcFallbackFields(uri: String): Seq[(String, Json)] =
-    Seq("pcFallback" -> J.bool(true), "pcFallbackHint" -> J.str(AnalysisCodecs.pcFallbackHint(uri)))
-
-  /** `res` marked as answered by the PC fallback for `uri` (see [[pcFallbackFields]]). */
-  private[mcp] def withPcFallback(res: Json, uri: String): Json =
-    J.objOf(res.obj.toSeq ++ pcFallbackFields(uri))
+  /** Why a requested file was not read: neither a `source` buffer nor the file on disk. */
+  private[mcp] def noSourceError(uri: DocumentUri): String =
+    s"no source: pass `source` or make ${uri.value} exist on disk"
 
   /** A PC-only analyzer over the ON-DISK text of `uri` when the compiled index does not hold it
     * (see [[SourceContext.unindexedFallback]]); `None` when the index holds it, the file does not
@@ -610,7 +600,7 @@ private[mcp] object McpToolsGroupB:
         }
       ),
       toolDef(
-        TypedTool.withArgs[TypeAtPositionArgs](
+        TypedTool.of[TypeAtPositionArgs, Presence[PositionHit]](
           "type_at_position",
           "The most specific symbol and its type at a 0-based (line, character) in a document — also the " +
             "way to turn a source location into a symbol string for the other tools. Pass `source` with " +
@@ -620,31 +610,31 @@ private[mcp] object McpToolsGroupB:
             "that exists on disk but was never compiled into the index (marked `pcFallback`). (`source` " +
             "needs the server started with a classpath.)"
         ) { a =>
-          val uri = validatedArg(DocumentUri.from(a.uri))
           // PC-only category: a position in one file is fully answered by the PC's regenerated document,
           // so with `source` we query THAT alone — not an overlay on the (stale-for-this-file) disk
           // index. `uri` is the index-form (relative) key; the PC needs the absolute on-disk path.
           // Without `source`, the compiled index answers when it has the file; an on-disk-but-unindexed
           // file falls back to the PC automatically (marking the answer `pcFallback`).
-          val (engine, pcFallback) = a.source match
-            case Some(src) =>
-              (az.bufferOnly(root.resolve(uri.value).toUri, src, uri.value).getOrElse(az), false)
-            case None => outlineEngine(az, root, uri)
-          engine.symbols
-            .typeAtPosition(uri, validatedArg(SourcePosition.from(a.line, a.character))) match
-            case None    => jobj(Some("found" -> J.bool(false)))
-            case Some(t) =>
-              val base = jobj(
-                Some("symbol" -> J.str(t.symbol)),
-                Some("name" -> J.str(t.displayName)),
-                Some("type" -> J.str(t.tpe))
+          for
+            uri <- DocumentUri.from(a.uri).left.map(ToolFailure(_))
+            pos <- SourcePosition.from(a.line, a.character).left.map(ToolFailure(_))
+          yield
+            val (engine, pcFallback) = a.source match
+              case Some(src) =>
+                (az.bufferOnly(root.resolve(uri.value).toUri, src, uri.value).getOrElse(az), false)
+              case None => outlineEngine(az, root, uri)
+            val hint = Option.when(pcFallback)(AnalysisCodecs.pcFallbackHint(uri.value))
+            engine.symbols
+              .typeAtPosition(uri, pos)
+              .fold[Presence[PositionHit]](Presence.Absent)(t =>
+                Presence.Found(
+                  PositionHit(t.symbol, t.displayName, t.tpe, hint.map(_ => true), hint)
+                )
               )
-              if pcFallback then withPcFallback(base, uri.value)
-              else base
         }
       ),
       toolDef(
-        TypedTool.withArgs[ResolveReferencesArgs](
+        TypedTool.of[ResolveReferencesArgs, ResolveReferencesResult](
           "resolve_references",
           "Every name the given LINE RANGES of the given files refer to, and whether it resolves — " +
             "the deterministic check for hallucinated symbols. Each row carries the name as written, " +
@@ -679,71 +669,57 @@ private[mcp] object McpToolsGroupB:
             "ones fill what is left in source order, and `omitted` counts only the resolved rows " +
             "that did not fit."
         ) { a =>
-          val entries = a.files
-          if entries.isEmpty then
-            error("resolve_references: `files` must hold at least one {uri, ranges} object")
+          if a.files.isEmpty then
+            Left(
+              ToolFailure("resolve_references: `files` must hold at least one {uri, ranges} object")
+            )
           else
-            val results = entries.map { entry =>
-              val uri = validatedArg(DocumentUri.from(entry.uri))
-              val file = root.resolve(uri.value)
-              val ranges = entry.rangePairs
-              val (code, fromDisk) = entry.source match
-                case Some(src) => (Some(src), false)
-                case None      => (SourceContext.readFileText(file), true)
-              code match
-                case None =>
-                  // Distinguish "no PC backend at all" from "this one file has no source": a
-                  // missing backend is the whole call's problem (surfaced as the no-classpath
-                  // error below), not a per-file detail, so probe it even without real text.
-                  az.symbols.resolveReferences(file.toUri, "", uri.value, ranges) match
-                    case None =>
-                      (
-                        J.obj(
-                          "uri" -> J.str(uri.value),
-                          "error" -> J.str("no presentation compiler")
-                        ),
-                        true
-                      )
-                    case Some(_) =>
-                      (
-                        J.obj(
-                          "uri" -> J.str(uri.value),
-                          "references" -> J.arr(),
-                          "omitted" -> J.num(0),
-                          "error" -> J.str(
-                            s"no source: pass `source` or make ${uri.value} exist on disk"
+            a.files
+              .traverse(entry =>
+                DocumentUri.from(entry.uri).left.map(ToolFailure(_)).map { uri =>
+                  val file = root.resolve(uri.value)
+                  val (code, fromDisk) = entry.source match
+                    case Some(src) => (Some(src), false)
+                    case None      => (SourceContext.readFileText(file), true)
+                  // Distinguish "no PC backend at all" from "this one file has no source": a missing
+                  // backend is the whole call's problem (surfaced as the no-classpath error below),
+                  // not a per-file detail, so probe it even without real text.
+                  az.symbols
+                    .resolveReferences(file.toUri, code.getOrElse(""), uri.value, entry.rangePairs)
+                    .fold(FileReferencesAnswer.noPresentationCompiler(uri.value))(res =>
+                      FileReferencesAnswer.Checked(
+                        code.fold(
+                          PcFallback
+                            .of(FileReferences(uri.value, Nil, 0, Some(noSourceError(uri))), None)
+                        ) { _ =>
+                          val unindexed = fromDisk && !az.isDocumentIndexed(uri)
+                          PcFallback.of(
+                            res,
+                            Option.when(unindexed)(AnalysisCodecs.pcFallbackHint(uri.value))
                           )
-                        ),
-                        false
+                        }
                       )
-                case Some(text) =>
-                  az.symbols.resolveReferences(file.toUri, text, uri.value, ranges) match
-                    case None =>
-                      (
-                        J.obj(
-                          "uri" -> J.str(uri.value),
-                          "error" -> J.str("no presentation compiler")
-                        ),
-                        true
-                      )
-                    case Some(res) =>
-                      val base = TypedTool.encode(res)
-                      val json =
-                        if fromDisk && !az.isDocumentIndexed(uri) then
-                          withPcFallback(base, uri.value)
-                        else base
-                      (json, false)
-            }
-            if results.forall(_._2) then
-              error(
-                "resolve_references needs the presentation compiler: start the server with a " +
-                  "classpath (see README → classpath)"
+                    )
+                }
               )
-            else J.obj("files" -> J.arr(results.map(_._1)*))
+              .flatMap(answers =>
+                if answers.exists {
+                    case FileReferencesAnswer.Checked(_) => true
+                    case _                               => false
+                  }
+                then Right(ResolveReferencesResult(answers))
+                else
+                  Left(
+                    ToolFailure(
+                      "resolve_references needs the presentation compiler: start the server with a " +
+                        "classpath (see README → classpath)"
+                    )
+                  )
+              )
         }
       ),
       toolDef(
-        TypedTool.withArgs[LiteralTokensArgs](
+        TypedTool.of[LiteralTokensArgs, LiteralResult](
           "literal_tokens",
           "Every LITERAL in the given line ranges of the given files — the syntax fact behind a " +
             "memorisation check that compares production literals with test literals. Syntax only: " +
@@ -761,30 +737,22 @@ private[mcp] object McpToolsGroupB:
             "does not parse) with `literals` empty otherwise. At most 2000 literals per file, " +
             "`omitted` counting the rest."
         ) { a =>
-          val entries = a.files
-          if entries.isEmpty then
-            error("literal_tokens: `files` must hold at least one {uri} object")
+          if a.files.isEmpty then
+            Left(ToolFailure("literal_tokens: `files` must hold at least one {uri} object"))
           else
-            val answers = entries.map { entry =>
-              val uri = validatedArg(DocumentUri.from(entry.uri))
-              val ranges = entry.rangePairs
-              val text =
-                entry.source.orElse(SourceContext.readFileText(root.resolve(uri.value)))
-              text match
-                case None =>
-                  FileLiterals(
-                    uri.value,
-                    Nil,
-                    0,
-                    Some(s"no source: pass `source` or make ${uri.value} exist on disk")
-                  )
-                case Some(t) => LiteralTokens.forFile(uri.value, t, ranges)
-            }
-            TypedTool.encode(LiteralResult(answers))
+            a.files
+              .traverse(entry =>
+                DocumentUri.from(entry.uri).left.map(ToolFailure(_)).map { uri =>
+                  entry.source.orElse(SourceContext.readFileText(root.resolve(uri.value))) match
+                    case None    => FileLiterals(uri.value, Nil, 0, Some(noSourceError(uri)))
+                    case Some(t) => LiteralTokens.forFile(uri.value, t, entry.rangePairs)
+                }
+              )
+              .map(LiteralResult(_))
         }
       ),
       toolDef(
-        TypedTool.withArgs[ContractClausesArgs](
+        TypedTool.of[ContractClausesArgs, ContractResult](
           "contract_clauses",
           "Every def's Stainless CONTRACT — its `require`, `ensuring` and `decreases` clauses — the " +
             "syntax fact behind a guard that keeps a human-owned contract from being edited by the " +
@@ -805,28 +773,22 @@ private[mcp] object McpToolsGroupB:
             "file; `error` is absent on success, and names the problem (no source, does not parse) " +
             "with `defs` empty otherwise."
         ) { a =>
-          val entries = a.files
-          if entries.isEmpty then
-            error("contract_clauses: `files` must hold at least one {uri} object")
+          if a.files.isEmpty then
+            Left(ToolFailure("contract_clauses: `files` must hold at least one {uri} object"))
           else
-            val answers = entries.map { entry =>
-              val uri = validatedArg(DocumentUri.from(entry.uri))
-              val text =
-                entry.source.orElse(SourceContext.readFileText(root.resolve(uri.value)))
-              text match
-                case None =>
-                  FileContracts(
-                    uri.value,
-                    Nil,
-                    Some(s"no source: pass `source` or make ${uri.value} exist on disk")
-                  )
-                case Some(t) => ContractClauses.forFile(uri.value, t)
-            }
-            TypedTool.encode(ContractResult(answers))
+            a.files
+              .traverse(entry =>
+                DocumentUri.from(entry.uri).left.map(ToolFailure(_)).map { uri =>
+                  entry.source.orElse(SourceContext.readFileText(root.resolve(uri.value))) match
+                    case None    => FileContracts(uri.value, Nil, Some(noSourceError(uri)))
+                    case Some(t) => ContractClauses.forFile(uri.value, t)
+                }
+              )
+              .map(ContractResult(_))
         }
       ),
       toolDef(
-        TypedTool.withArgs[HoleContextArgs](
+        TypedTool.of[HoleContextArgs, OrNotFound[PcFallback[HoleContextResult]]](
           "hole_context",
           "Typed-hole context: the type the compiler expects at a 0-based (line, character) — a `???` " +
             "or any expression — with `confidence` (`exact` when the enclosing code prescribes it, " +
@@ -840,28 +802,32 @@ private[mcp] object McpToolsGroupB:
             "read (marked `pcFallback`). Needs the server started with a classpath. Use it one hole at a " +
             "time — see the typed-holes skill."
         ) { a =>
-          val uri = validatedArg(DocumentUri.from(a.uri))
-          val file = root.resolve(uri.value)
-          // As for `type_at_position`: the pcFallback hint says the file has no compiled entry,
-          // so it is only true for a disk read of a uri the index does not know.
-          val (code, fromDisk) = a.source match
-            case Some(src) => (Some(src), false)
-            case None      => (SourceContext.readFileText(file), !az.isDocumentIndexed(uri))
-          code match
-            case None => notFound(s"no source: pass `source` or make ${uri.value} exist on disk")
-            case Some(text) =>
-              val pos = validatedArg(SourcePosition.from(a.line, a.character))
-              val offset = SourceContext.offsetOf(text, pos.lineValue, pos.characterValue)
-              az.source.holeContext(root, file.toUri, text, uri.value, offset) match
-                case None =>
-                  error(
-                    "hole_context needs the presentation compiler: start the server with a " +
-                      "classpath (see README → classpath)"
-                  )
-                case Some(r) =>
-                  val base = TypedTool.encode(r)
-                  if fromDisk then withPcFallback(base, uri.value)
-                  else base
+          DocumentUri.from(a.uri).left.map(ToolFailure(_)).flatMap { uri =>
+            val file = root.resolve(uri.value)
+            // As for `type_at_position`: the pcFallback hint says the file has no compiled entry,
+            // so it is only true for a disk read of a uri the index does not know.
+            val (code, fromDisk) = a.source match
+              case Some(src) => (Some(src), false)
+              case None      => (SourceContext.readFileText(file), !az.isDocumentIndexed(uri))
+            code match
+              case None       => Right(OrNotFound.Missing(noSourceError(uri)))
+              case Some(text) =>
+                SourcePosition.from(a.line, a.character).left.map(ToolFailure(_)).flatMap { pos =>
+                  val offset = SourceContext.offsetOf(text, pos.lineValue, pos.characterValue)
+                  az.source
+                    .holeContext(root, file.toUri, text, uri.value, offset)
+                    .toRight(
+                      ToolFailure(
+                        "hole_context needs the presentation compiler: start the server with a " +
+                          "classpath (see README → classpath)"
+                      )
+                    )
+                    .map(r =>
+                      val hint = Option.when(fromDisk)(AnalysisCodecs.pcFallbackHint(uri.value))
+                      OrNotFound.Found(PcFallback.of(r, hint))
+                    )
+                }
+          }
         }
       ),
       toolDef(
@@ -965,7 +931,7 @@ private[mcp] object McpToolsGroupC:
   def tools(az: Analyzer, root: java.nio.file.Path): List[Tool] =
     List(
       toolDef(
-        TypedTool.withArgs[StructureArgs](
+        TypedTool.of[StructureArgs, api.StructureResult](
           "structure",
           "Whole-project dependency metrics from the symbol graph — use to judge what matters and where " +
             "to start. Per in-project type: afferent coupling Ca (fan-in = how many depend on it), " +
@@ -981,91 +947,63 @@ private[mcp] object McpToolsGroupC:
             "is marked `inCycle` — never given a faked layer."
         ) { a =>
           val res = az.structure.structure()
-          val dim = validatedArg(StructureDimension.from(a.dimension.getOrElse("")))
-          val sortKey = validatedArg(StructureSort.from(a.sort.getOrElse("")))
-          val ranked = az.structure.rankedStructureSymbols(
-            dim,
-            sortKey,
-            validatedArg(PositiveInt.from(a.limit.getOrElse(30), "limit")),
-            a.pathFilter
-          )
-          val rankedSymbols = ranked.map(_._1.symbol).toSet
-          val dependencies = res.dependencies.filter(e =>
-            rankedSymbols.contains(e.from) && rankedSymbols.contains(e.to)
-          )
-          jobj(
-            Some("dimension" -> J.str(dim.value)),
-            Some("sort" -> J.str(sortKey.value)),
-            Some(
-              "modules" -> J.arrOf(res.modules.map { m =>
-                jobj(
-                  Some("module" -> J.str(m.module)),
-                  Some("types" -> J.num(m.typeCount)),
-                  Some("layer" -> J.num(m.layer)),
-                  Some("ca" -> J.num(m.afferent)),
-                  Some("ce" -> J.num(m.efferent)),
-                  Some("instability" -> J.num(round2(m.instability))),
-                  opt(m.inCycle, "inCycle" -> J.bool(true))
+          for
+            dim <- StructureDimension.from(a.dimension.getOrElse("")).left.map(ToolFailure(_))
+            sortKey <- StructureSort.from(a.sort.getOrElse("")).left.map(ToolFailure(_))
+            limit <- PositiveInt.from(a.limit.getOrElse(30), "limit").left.map(ToolFailure(_))
+          yield
+            val ranked = az.structure.rankedStructureSymbols(dim, sortKey, limit, a.pathFilter)
+            val rankedSymbols = ranked.map(_._1.symbol).toSet
+            api.StructureResult(
+              dimension = dim.value,
+              sort = sortKey.value,
+              modules = res.modules.map(m =>
+                StructureModule(
+                  m.module,
+                  m.typeCount,
+                  m.layer,
+                  m.afferent,
+                  m.efferent,
+                  round2(m.instability),
+                  Option.when(m.inCycle)(true)
                 )
-              })
-            ),
-            Some(
-              "dependencies" -> J.arrOf(dependencies.map { e =>
-                jobj(
-                  Some("from" -> J.str(e.from)),
-                  Some("to" -> J.str(e.to)),
-                  Some("dimensions" -> J.arrOf(e.dimensions.map(J.str(_)))),
-                  Some("weight" -> J.num(e.weight))
-                )
-              })
-            ),
-            opt(
-              res.moduleEdges.nonEmpty,
-              "moduleEdges" -> strs(
+              ),
+              dependencies = res.dependencies
+                .filter(e => rankedSymbols.contains(e.from) && rankedSymbols.contains(e.to))
+                .map(e => StructureEdge(e.from, e.to, e.dimensions.toList, e.weight)),
+              moduleEdges = Option.when(res.moduleEdges.nonEmpty)(
                 res.moduleEdges.map(e =>
                   s"${e.from}->${e.to} (${e.weight})${if e.inCycle then " CYCLE" else ""}"
                 )
-              )
-            ),
-            Some(
-              "symbols" -> J.arrOf(ranked.map { (s, m) =>
-                jobj(
-                  Some("symbol" -> J.str(s.symbol)),
-                  Some("name" -> J.str(s.displayName)),
-                  Some("module" -> J.str(s.module)),
-                  Some("layer" -> J.num(m.layer)),
-                  Some("ca" -> J.num(m.afferent)),
-                  Some("ce" -> J.num(m.efferent)),
-                  Some("instability" -> J.num(round2(m.instability))),
-                  Some("centrality" -> J.num(round3(m.centrality))),
-                  opt(m.inCycle, "inCycle" -> J.bool(true)),
-                  opt(
-                    a.detailed.getOrElse(false),
-                    "perDimension" -> J.objOf(s.perDimension.toList.sortBy(_._1).map { (d, dm) =>
-                      d -> (jobj(
-                        Some("ca" -> J.num(dm.afferent)),
-                        Some("ce" -> J.num(dm.efferent)),
-                        Some("instability" -> J.num(round2(dm.instability)))
-                      ): Json)
-                    })
+              ),
+              symbols = ranked.map((s, m) =>
+                StructureSymbol(
+                  symbol = s.symbol,
+                  name = s.displayName,
+                  module = s.module,
+                  layer = m.layer,
+                  ca = m.afferent,
+                  ce = m.efferent,
+                  instability = round2(m.instability),
+                  centrality = round3(m.centrality),
+                  inCycle = Option.when(m.inCycle)(true),
+                  perDimension = Option.when(a.detailed.getOrElse(false))(
+                    scala.collection.immutable.ListMap.from(
+                      s.perDimension.toList
+                        .sortBy(_._1)
+                        .map((d, dm) =>
+                          d -> api
+                            .DimensionMetrics(dm.afferent, dm.efferent, round2(dm.instability))
+                        )
+                    )
                   )
                 )
-              })
-            ),
-            opt(
-              res.cycles.nonEmpty,
-              "cycles" -> J.arrOf(res.cycles.map { c =>
-                jobj(
-                  Some("dimension" -> J.str(c.dimension)),
-                  Some("members" -> strs(c.members))
-                )
-              })
-            ),
-            opt(
-              a.graph.getOrElse(false),
-              "mermaid" -> J.str(structureMermaid(res.moduleEdges))
+              ),
+              cycles = Option.when(res.cycles.nonEmpty)(
+                res.cycles.map(c => StructureCycle(c.dimension, c.members.toList))
+              ),
+              mermaid = Option.when(a.graph.getOrElse(false))(structureMermaid(res.moduleEdges))
             )
-          )
         }
       ),
       toolDef(
@@ -1118,7 +1056,7 @@ private[mcp] object McpToolsGroupC:
                 FileAnswer.Found(
                   DocumentOutlineResult.of(uri.value, explicit.isDefined, narrowed, entries, hint)
                 )
-          ).left.map(ToolFailure.of)
+          ).left.map(ToolFailure(_))
         }
       ),
       toolDef(
@@ -1157,7 +1095,7 @@ private[mcp] object McpToolsGroupC:
             "(the `sha256` field from an earlier read of this `uri`) to reject the write if the file " +
             "changed on disk since — omit it only when you accept overwriting a concurrent change."
         ) { a =>
-          DocumentUri.from(a.uri).left.map(ToolFailure.of).flatMap { uri =>
+          DocumentUri.from(a.uri).left.map(ToolFailure(_)).flatMap { uri =>
             val file = root.resolve(uri.value)
             if !java.nio.file.Files.isRegularFile(file) then Right(FileAnswer.missing(uri.value))
             else
@@ -1174,14 +1112,14 @@ private[mcp] object McpToolsGroupC:
                     SourceSentinel.strip(edited.split("\n", -1).toIndexedSeq).mkString("\n")
                   if baseHash.nonEmpty && baseHash != currentHash then
                     Left(
-                      ToolFailure.of(
+                      ToolFailure(
                         s"annotated_source write rejected: '${uri.value}' changed on disk since " +
                           "baseHash was read (concurrent edit) — read it again and retry"
                       )
                     )
                   else if RangeRendering.carriesRenderedAnnotations(stripped, previous) then
                     Left(
-                      ToolFailure.of(
+                      ToolFailure(
                         s"annotated_source write rejected: '${uri.value}' still carries rendered " +
                           "annotations — `⟹` notes (more `⟹` than the file on disk holds) or the " +
                           "read-only line-number gutter. Only `/*SEM:...:SEM*/` blocks are " +
@@ -1224,7 +1162,7 @@ private[mcp] object McpToolsGroupC:
         }
       ),
       toolDef(
-        TypedTool.of[SymbolSourceArgs, Lookup[FileAnswer[SourceViewResult]]](
+        TypedTool.of[SymbolSourceArgs, OrNotFound[FileAnswer[SourceViewResult]]](
           "symbol_source",
           "The source of ONE symbol's definition (a method's signature+body, a class's full body, a " +
             "val's initializer) — not the whole file. Accepts a SemanticDB symbol OR a friendlier " +
@@ -1237,9 +1175,9 @@ private[mcp] object McpToolsGroupC:
         ) { a =>
           ToolResults.orNotFound(SymbolResolution.symbolOrFqn(az, a.symbol)) { (sym, note) =>
             az.source.symbolDefinitionRange(sym) match
-              case None               => Lookup.Missing(a.symbol)
+              case None               => OrNotFound.Missing(a.symbol)
               case Some((uri, range)) =>
-                Lookup.Found(
+                OrNotFound.Found(
                   RangeRendering
                     .render(az, root, uri, range, a.viewOptions)
                     .fold(FileAnswer.missing(uri.value))(r =>
@@ -1292,7 +1230,7 @@ private[mcp] object McpToolsGroupC:
                         " Fallback: no enclosing definition found at this position — showing a " +
                           "fixed ±15-line window around it instead."
                       )
-          ).left.map(ToolFailure.of)
+          ).left.map(ToolFailure(_))
         }
       )
     )
@@ -1381,7 +1319,7 @@ private[mcp] object McpToolsGroupD:
         }
       ),
       toolDef(
-        TypedTool.withArgs[SearchTextArgs](
+        TypedTool.of[SearchTextArgs, SearchTextResult](
           "search_text",
           "Scoped plain-text/regex search over `.scala` files under the project root — the sanctioned " +
             "in-MCP replacement for shelling out to grep/rg. SemanticDB carries no comment/trivia model, " +
@@ -1391,52 +1329,39 @@ private[mcp] object McpToolsGroupD:
             "comments, or other non-symbol text."
         ) { a =>
           val query = a.query
-          val useRegex = a.regex.getOrElse(false)
-          val caseSensitive = a.caseSensitive.getOrElse(false)
-          val keep = SymbolQueries.globMatcher(a.pathFilter)
-          val limit = validatedArg(PositiveInt.from(a.limit.getOrElse(200), "limit")).value
-          val patternText = if useRegex then query else java.util.regex.Pattern.quote(query)
-          val flags = if caseSensitive then 0 else java.util.regex.Pattern.CASE_INSENSITIVE
-          val pattern =
-            try java.util.regex.Pattern.compile(patternText, flags)
-            catch
-              case e: java.util.regex.PatternSyntaxException =>
-                error(s"invalid regex '$query': ${e.getMessage}")
-          val hits = SourceContext
-            .scalaFilesUnder(root)
-            .filter(keep)
-            .iterator
-            .flatMap { uri =>
-              val text = SourceContext.readFileText(root.resolve(uri))
-              text.toList.flatMap { content =>
-                content
-                  .split("\n", -1)
-                  .iterator
-                  .zipWithIndex
-                  .collect {
-                    case (lineText, idx) if pattern.matcher(lineText).find() =>
-                      SearchTextHit(uri, idx, lineText)
-                  }
-                  .toList
+          val patternText =
+            if a.regex.getOrElse(false) then query else java.util.regex.Pattern.quote(query)
+          val flags =
+            if a.caseSensitive.getOrElse(false) then 0 else java.util.regex.Pattern.CASE_INSENSITIVE
+          for
+            limit <- PositiveInt.from(a.limit.getOrElse(200), "limit").left.map(ToolFailure(_))
+            pattern <-
+              try Right(java.util.regex.Pattern.compile(patternText, flags))
+              catch
+                case e: java.util.regex.PatternSyntaxException =>
+                  Left(ToolFailure(s"invalid regex '$query': ${e.getMessage}"))
+          yield
+            val keep = SymbolQueries.globMatcher(a.pathFilter)
+            val hits = SourceContext
+              .scalaFilesUnder(root)
+              .filter(keep)
+              .iterator
+              .flatMap { uri =>
+                SourceContext.readFileText(root.resolve(uri)).toList.flatMap { content =>
+                  content
+                    .split("\n", -1)
+                    .iterator
+                    .zipWithIndex
+                    .collect {
+                      case (lineText, idx) if pattern.matcher(lineText).find() =>
+                        SearchHit(uri, idx, lineText)
+                    }
+                    .toList
+                }
               }
-            }
-            .take(limit)
-            .toList
-          jobj(
-            Some("query" -> J.str(query)),
-            Some("count" -> J.num(hits.size)),
-            Some(
-              "hits" -> J.arrOf(
-                hits.map(h =>
-                  jobj(
-                    Some("uri" -> J.str(h.uri)),
-                    Some("line" -> J.num(h.line)),
-                    Some("text" -> J.str(h.text))
-                  )
-                )
-              )
-            )
-          )
+              .take(limit.value)
+              .toList
+            SearchTextResult(query, hits.size, hits)
         }
       ),
       toolDef(
@@ -1525,7 +1450,7 @@ private[mcp] object McpToolsGroupD:
         }
       ),
       toolDef(
-        TypedTool.withArgs[ValueFlowArgs](
+        TypedTool.of[ValueFlowArgs, Presence[ValueFlowOut]](
           "value_flow",
           "Trace how the value held by a val/binding/parameter propagates through the codebase — a BFS " +
             "over the value's references that follows it across method boundaries (into a RENAMED " +
@@ -1541,68 +1466,42 @@ private[mcp] object McpToolsGroupD:
             "(nodes cut by `maxDepth`). Identify the start binding by `symbol`, or by `file` + `line` + " +
             "`column` (0-based) for a source position."
         ) { a =>
-          val symOpt: Option[SemanticDbSymbol] =
+          val start: Either[ToolFailure, Option[SemanticDbSymbol]] =
             a.symbol.filter(_.nonEmpty) match
-              case Some(s) => Some(validatedArg(SemanticDbSymbol.from(s)))
+              case Some(s) => SemanticDbSymbol.from(s).left.map(ToolFailure(_)).map(Some(_))
               case None    =>
-                a.file.filter(_.nonEmpty).flatMap { f =>
-                  val pos = SourcePosition.from(a.line.getOrElse(0), a.column.getOrElse(0))
-                  az.symbols
-                    .typeAtPosition(validatedArg(DocumentUri.from(f)), validatedArg(pos))
-                    .flatMap(t => SemanticDbSymbol.from(t.symbol).toOption)
-                }
-          symOpt match
-            case None      => jobj(Some("found" -> J.bool(false)))
-            case Some(sym) =>
-              val r = az.callGraph.valueFlow(
-                sym,
-                validatedArg(PositiveInt.from(a.maxDepth.getOrElse(5), "maxDepth")),
-                a.stopOnTypeWidening.getOrElse(true)
-              )
-              def nodeJson(n: ValueFlowNode): Json =
-                jobj(
-                  Some("symbol" -> J.str(n.symbol)),
-                  Some("name" -> J.str(n.displayName)),
-                  opt(n.tpe.nonEmpty, "type" -> J.str(n.tpe)),
-                  n.location.map(l => "at" -> J.str(loc(l))),
-                  Some("depth" -> J.num(n.depth)),
-                  n.enclosingMethod.map(m => "enclosingMethod" -> J.str(m)),
-                  opt(n.kind.nonEmpty, "kind" -> J.str(n.kind))
-                )
-              def termJson(t: ValueFlowTerminal): Json =
-                jobj(
-                  Some("symbol" -> J.str(t.symbol)),
-                  Some("classification" -> J.str(t.classification)),
-                  t.at.map(l => "at" -> J.str(loc(l)))
-                )
-              jobj(
-                Some("root" -> nodeJson(r.root)),
-                Some("nodes" -> J.arrOf(r.nodes.map(nodeJson))),
-                opt(
-                  r.edges.nonEmpty,
-                  "edges" -> J.arrOf(
-                    r.edges.map(e =>
-                      jobj(
-                        Some("from" -> J.str(e.from)),
-                        Some("to" -> J.str(e.to)),
-                        Some("relation" -> J.str(e.relation)),
-                        Some("at" -> J.str(loc(e.at))),
-                        e.paramName.map(p => "paramName" -> J.str(p)),
-                        opt(e.coParameters.nonEmpty, "coParameters" -> strs(e.coParameters))
-                      )
+                a.file
+                  .filter(_.nonEmpty)
+                  .fold[Either[ToolFailure, Option[SemanticDbSymbol]]](Right(None)) { f =>
+                    for
+                      uri <- DocumentUri.from(f).left.map(ToolFailure(_))
+                      pos <- SourcePosition
+                        .from(a.line.getOrElse(0), a.column.getOrElse(0))
+                        .left
+                        .map(ToolFailure(_))
+                    yield az.symbols
+                      .typeAtPosition(uri, pos)
+                      .flatMap(t => SemanticDbSymbol.from(t.symbol).toOption)
+                  }
+          start.flatMap(
+            _.fold[Either[ToolFailure, Presence[ValueFlowOut]]](Right(Presence.Absent)) { sym =>
+              PositiveInt
+                .from(a.maxDepth.getOrElse(5), "maxDepth")
+                .left
+                .map(ToolFailure(_))
+                .map(depth =>
+                  Presence.Found(
+                    ValueFlowOut.from(
+                      az.callGraph.valueFlow(sym, depth, a.stopOnTypeWidening.getOrElse(true))
                     )
                   )
-                ),
-                opt(r.stoppedAt.nonEmpty, "stoppedAt" -> J.arrOf(r.stoppedAt.map(termJson))),
-                opt(
-                  r.truncatedAt.nonEmpty,
-                  "truncatedAt" -> J.arrOf(r.truncatedAt.map(termJson))
                 )
-              )
+            }
+          )
         }
       ),
       toolDef(
-        TypedTool.withArgs[SmartCodeDuplicationsArgs](
+        TypedTool.of[SmartCodeDuplicationsArgs, api.DuplicationsResult](
           "smart_code_duplications",
           "Analyze code duplications (clones) across the project or scoped by path. Normalizes ASTs " +
             "by abstracting over variable/internal names, literal values, and types, reporting identical " +
@@ -1610,57 +1509,16 @@ private[mcp] object McpToolsGroupD:
             "Pass `showSource: true` to also get the duplicated source lines for every occurrence " +
             "(as a `groupsSource` field), gutter-numbered like `annotated_source`'s `plain` format."
         ) { a =>
-          val minSize = validatedArg(PositiveInt.from(a.minSize.getOrElse(15), "minSize"))
-          val pathFilter = a.pathFilter
-          val showSource = a.showSource.getOrElse(false)
-          val res = az.structure.analyzeDuplications(root, minSize, pathFilter)
-          jobj(
-            Some("groupsCount" -> J.num(res.groups.size)),
-            Some(
-              "groups" -> J.arrOf(
-                res.groups.map { g =>
-                  jobj(
-                    Some("occurrencesCount" -> J.num(g.size)),
-                    Some("astNodeCount" -> J.num(g.astNodeCount)),
-                    Some(
-                      "occurrences" -> J.arrOf(
-                        g.occurrences.map { occ =>
-                          jobj(
-                            Some("location" -> J.str(loc(occ.location))),
-                            occ.enclosingMethod.map(m => "enclosingMethod" -> J.str(m))
-                          )
-                        }
-                      )
-                    )
-                  )
-                }
+          PositiveInt.from(a.minSize.getOrElse(15), "minSize").left.map(ToolFailure(_)).map {
+            minSize =>
+              val res = az.structure.analyzeDuplications(root, minSize, a.pathFilter)
+              api.DuplicationsResult.of(
+                res.groups,
+                Option.when(a.showSource.getOrElse(false))(l =>
+                  SourceContext.sourceSnippet(root, l).getOrElse("")
+                )
               )
-            ),
-            opt(
-              showSource,
-              "groupsSource" -> J.arrOf(
-                res.groups.map { g =>
-                  jobj(
-                    Some("astNodeCount" -> J.num(g.astNodeCount)),
-                    Some(
-                      "occurrences" -> J.arrOf(
-                        g.occurrences.map { occ =>
-                          jobj(
-                            Some("location" -> J.str(loc(occ.location))),
-                            Some(
-                              "snippet" -> J.str(
-                                SourceContext.sourceSnippet(root, occ.location).getOrElse("")
-                              )
-                            )
-                          )
-                        }
-                      )
-                    )
-                  )
-                }
-              )
-            )
-          )
+          }
         }
       ),
       toolDef(
@@ -1687,7 +1545,7 @@ private[mcp] object McpToolsGroupD:
             "can't be resolved comes back with `found: false` and an `error` explaining why, " +
             "without failing the other targets in the same query."
         ) { a =>
-          RangeSelector.parse(a.query).left.map(err => ToolFailure.of(s"source_ranges: $err")).map {
+          RangeSelector.parse(a.query).left.map(err => ToolFailure(s"source_ranges: $err")).map {
             entries =>
               val options = a.copy(detail = a.detail.orElse(Some("full"))).viewOptions
               // Every target answers for itself: one that does not resolve is a `found: false`

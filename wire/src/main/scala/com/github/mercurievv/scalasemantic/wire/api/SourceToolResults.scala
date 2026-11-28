@@ -5,11 +5,8 @@ import io.circe.Encoder
 import sttp.tapir.Schema
 import sttp.tapir.Schema.annotations.description
 
-// Wire shapes of the source/position tools. The source-reading tools (`annotated_source`,
-// `symbol_source`, `source_around_position`, `document_outline`) are typed: their results are
-// encoded from these types, and their `outputSchema` is derived from the same types.
-// `type_at_position` and `search_text` still build their JSON by hand; for them the types here
-// describe that wire shape for `outputSchema` only, and conformance tests keep the two in step.
+// Wire shapes of the source/position tools: each result is encoded from these types, and its
+// `outputSchema` is derived from the same types.
 
 /** `type_at_position` hit: the most specific symbol at the position. */
 final case class PositionHit(
@@ -19,22 +16,27 @@ final case class PositionHit(
     @description("true when answered by the presentation compiler (file not in the index)")
     pcFallback: Option[Boolean],
     @description("why the answer may have gaps (with pcFallback)") pcFallbackHint: Option[String]
-) derives Schema
+) derives Encoder.AsObject,
+      Schema
 
 /** `{found:false}` — nothing at that position. */
-final case class PositionMissing(@description("always false") found: Boolean) derives Schema
+final case class PositionMissing(@description("always false") found: Boolean)
+    derives Encoder.AsObject,
+      Schema
 
 final case class SearchHit(
     @description("document uri") uri: String,
     @description("0-based line") line: Int,
     @description("the matching line's text") text: String
-) derives Schema
+) derives Encoder.AsObject,
+      Schema
 
 final case class SearchTextResult(
     @description("the query as given") query: String,
     @description("number of hits returned") count: Int,
     @description("hits in file order, capped by `limit`") hits: List[SearchHit]
-) derives Schema
+) derives Encoder.AsObject,
+      Schema
 
 /** A read of (a slice of) a file: `annotated_source`, `symbol_source`, `source_around_position`.
   * Built from the engine's rendered views by `AnalysisCodecs.sourceView`.
