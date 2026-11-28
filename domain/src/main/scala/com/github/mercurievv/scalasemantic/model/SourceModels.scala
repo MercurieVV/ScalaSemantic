@@ -29,14 +29,6 @@ final case class RenderedView(
     source: String
 )
 
-/** A rendered source file or a slice of it: the rendered `view` and whether it was derived from a
-  * presentation-compiler typecheck of the on-disk file (`pcFallback`) because the compiled index
-  * does not hold it.
-  */
-sealed trait RenderedSource:
-  def view: RenderedView
-  def pcFallback: Boolean
-
 /** Lines `[startLine, endLine)` (0-based; `endLine` clamped to the file's line count) of a file
   * rendered as `view`. `pcFallback` marks a rendering derived from a presentation-compiler
   * typecheck of the on-disk file because the compiled index does not hold it.
@@ -46,7 +38,7 @@ final case class RenderedRange(
     startLine: Int,
     endLine: Int,
     pcFallback: Boolean
-) extends RenderedSource
+)
 
 /** A whole file rendered as `view` (`annotated_source`'s read mode), with the `sha256` of its
   * on-disk bytes (the `baseHash` for a later write), whether the index is `stale` against those
@@ -57,4 +49,4 @@ final case class RenderedFile(
     sha256: String,
     stale: Option[Boolean],
     pcFallback: Boolean
-) extends RenderedSource
+)

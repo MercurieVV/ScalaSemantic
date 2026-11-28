@@ -36,7 +36,10 @@ class ArchitectureSuite extends munit.FunSuite:
       1
     )
     val worseCohesion = b.copy(cohesion = b.cohesion.view.mapValues(_ - 0.1).toMap)
-    assertEquals(RefactorMetrics.ratchetViolations(worseCohesion, b).size, b.cohesion.size)
+    assertEquals(
+      RefactorMetrics.ratchetViolations(worseCohesion, b).size,
+      b.cohesion.removedAll(RefactorMetrics.CohesionExempt).size
+    )
 
   test("cohesion drops within CohesionTolerance are not violations; larger ones are"):
     val b = ratchet
@@ -44,7 +47,10 @@ class ArchitectureSuite extends munit.FunSuite:
     val within = b.copy(cohesion = b.cohesion.view.mapValues(_ - tol / 2).toMap)
     assertEquals(RefactorMetrics.ratchetViolations(within, b), Nil)
     val beyond = b.copy(cohesion = b.cohesion.view.mapValues(_ - tol * 2).toMap)
-    assertEquals(RefactorMetrics.ratchetViolations(beyond, b).size, b.cohesion.size)
+    assertEquals(
+      RefactorMetrics.ratchetViolations(beyond, b).size,
+      b.cohesion.removedAll(RefactorMetrics.CohesionExempt).size
+    )
 
   test("symbolsDefinedIn skips SemanticDB whose source file no longer exists"):
     // An explicit temp root: the live document has a real source there, the orphan has none.

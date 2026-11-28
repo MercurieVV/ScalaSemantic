@@ -1,43 +1,43 @@
 {
-  "maxFileLines" : 2552,
-  "filesOver400" : 6,
-  "forbiddenEdgeRefs" : 4,
-  "forbiddenEdges" : [
+  "maxFileLines": 1973,
+  "filesOver400": 6,
+  "forbiddenEdgeRefs": 4,
+  "forbiddenEdges": [
     "mcp->core",
     "mcp->pc"
   ],
-  "moduleCycles" : 0,
-  "maxMainScc" : 1,
-  "maxLayer" : 12,
-  "maxEfferent" : 27,
-  "maxHub" : 243,
-  "cohesion" : {
-    "domain" : 1.0,
-    "mcp" : 0.8148148148148148,
-    "wire" : 0.625974025974026,
-    "analysis" : 0.5020661157024794,
-    "pc" : 0.6666666666666666,
-    "core" : 1.0,
-    "launcher" : 1.0
+  "moduleCycles": 0,
+  "maxMainScc": 1,
+  "maxLayer": 12,
+  "maxEfferent": 25,
+  "maxHub": 225,
+  "cohesion": {
+    "domain": 1,
+    "mcp": 0.82125,
+    "wire": 0.625974025974026,
+    "analysis": 0.5037453183520599,
+    "pc": 0.6666666666666666,
+    "core": 1,
+    "launcher": 1
   },
-  "mainSequenceDistance" : {
-    "domain" : 0.9876543209876543,
-    "mcp" : 0.0,
-    "wire" : 0.4545454545454546,
-    "analysis" : 0.25,
-    "pc" : 0.6666666666666667,
-    "core" : 1.0,
-    "launcher" : 0.8181818181818181
+  "mainSequenceDistance": {
+    "domain": 0.9876543209876543,
+    "mcp": 0,
+    "wire": 0.4545454545454546,
+    "analysis": 0.25,
+    "pc": 0.6666666666666667,
+    "core": 1,
+    "launcher": 0.8181818181818181
   },
-  "customInTop10Centrality" : [
+  "customInTop10Centrality": [
     "com/github/mercurievv/scalasemantic/mcp/J.V#",
     "com/github/mercurievv/scalasemantic/mcp/J."
   ],
-  "jUses" : 347,
-  "cloneGroups" : 12,
-  "crossModuleClones" : 1,
-  "mutableGlobals" : 8,
-  "throws" : 4,
-  "nulls" : 20,
-  "tries" : 25
+  "jUses": 324,
+  "cloneGroups": 10,
+  "crossModuleClones": 0,
+  "mutableGlobals": 8,
+  "throws": 4,
+  "nulls": 20,
+  "tries": 25
 }

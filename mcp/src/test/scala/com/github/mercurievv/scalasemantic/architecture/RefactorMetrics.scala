@@ -175,6 +175,18 @@ object RefactorMetrics:
     */
   val CohesionTolerance: Double = 0.005
 
+  /** Modules whose cohesion is not ratcheted. `wire` is the codec module: referencing `domain` is
+    * its job, so every new encoder lowers intra/(intra+outgoing) without any design regression
+    * (approved by user 2026-11-28; same reasoning as its fan-out exemption).
+    */
+  val CohesionExempt: Set[String] = Set("wire")
+
+  /** Modules whose main-sequence distance is not ratcheted. `domain` is a pure data-model module:
+    * concrete and stable by design, so D ≈ 1 is expected and only gameable by do-nothing traits
+    * (approved by user 2026-11-28).
+    */
+  val DistanceExempt: Set[String] = Set("domain")
+
   /** Violations = metrics worse than the ratchet (cohesion beyond [[CohesionTolerance]]);
     * improvements are never flagged.
     */
@@ -209,14 +221,14 @@ object RefactorMetrics:
         "cohesion",
         HigherIsBetter,
         current.cohesion,
-        ratchet.cohesion,
+        ratchet.cohesion.removedAll(CohesionExempt),
         CohesionTolerance
       ) ++
       perModule(
         "mainSequenceDistance",
         LowerIsBetter,
         current.mainSequenceDistance,
-        ratchet.mainSequenceDistance
+        ratchet.mainSequenceDistance.removedAll(DistanceExempt)
       )
 
   /** `args(0)` = label: writes reports/refactor-metrics/<label>.json and prints violations vs
