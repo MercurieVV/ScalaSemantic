@@ -258,7 +258,7 @@ class AnalyzerSuite extends munit.FunSuite:
   }
 
   test("callPath finds a transitive call chain with its edges") {
-    val p = az.callPath(meth(calls("a")), meth(calls("c")))
+    val p = az.callGraph.callPath(meth(calls("a")), meth(calls("c")))
     assertEquals(p.path.map(_.displayName), List("a", "b", "c"))
     assertEquals(
       p.edges.map(e => e.from.displayName -> e.to.displayName),
@@ -268,7 +268,7 @@ class AnalyzerSuite extends munit.FunSuite:
 
   test("callPath returns an empty path when the target is unreachable") {
     // c calls nothing, so a is not reachable from c.
-    assertEquals(az.callPath(meth(calls("c")), meth(calls("a"))).path, Nil)
+    assertEquals(az.callGraph.callPath(meth(calls("c")), meth(calls("a"))).path, Nil)
   }
 
   test("movePlan relocates a symbol and rewrites its FQN, keeping every usage") {

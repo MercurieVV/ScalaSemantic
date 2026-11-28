@@ -4,7 +4,7 @@ import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
-import java.nio.file.Paths
+import java.nio.file.{Files, Paths}
 import scala.meta.internal.semanticdb.{SymbolInformation, TextDocument}
 
 /** Dogfood ratchet: no architecture metric may get worse than
@@ -45,18 +45,22 @@ class ArchitectureSuite extends munit.FunSuite:
     assertEquals(RefactorMetrics.ratchetViolations(beyond, b).size, b.cohesion.size)
 
   test("symbolsDefinedIn skips SemanticDB whose source file no longer exists"):
+    // An explicit temp root: the live document has a real source there, the orphan has none.
+    val root = Files.createTempDirectory("arch-orphan").nn
+    val liveUri = "mcp/src/main/scala/com/example/Live.scala"
+    val _ = Files.createDirectories(root.resolve("mcp/src/main/scala/com/example").nn)
+    val _ = Files.writeString(root.resolve(liveUri).nn, "class Live\n")
     val orphan = TextDocument(
       uri = "analysis/src/main/scala/com/example/MovedAway.scala",
       symbols = Seq(SymbolInformation(symbol = "com/example/MovedAway#"))
     )
     val live = TextDocument(
-      uri =
-        "mcp/src/test/scala/com/github/mercurievv/scalasemantic/architecture/ArchitectureRules.scala",
+      uri = liveUri,
       symbols = Seq(SymbolInformation(symbol = "com/example/Live#"))
     )
     val index = SemanticIndex(Vector(orphan, live))
-    assertEquals(ArchitectureRules.symbolsDefinedIn(index, "analysis/"), Nil)
-    assertEquals(ArchitectureRules.symbolsDefinedIn(index, "mcp/"), List("com/example/Live#"))
+    assertEquals(ArchitectureRules.symbolsDefinedIn(index, "analysis/", root), Nil)
+    assertEquals(ArchitectureRules.symbolsDefinedIn(index, "mcp/", root), List("com/example/Live#"))
 
   private val AnalysisPkg = "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/"
 
@@ -79,10 +83,6 @@ class ArchitectureSuite extends munit.FunSuite:
     val defined = ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}render/")
     val missing = movedNames.filterNot(n => defined.exists(_.endsWith(s"TypeRenderer#$n().")))
     assertEquals(missing, Nil)
-    val stale = ArchitectureRules
-      .symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}AnalyzerHelpers.scala")
-      .filter(sym => movedNames.exists(n => sym.endsWith(s"#$n().")))
-    assertEquals(stale, Nil, "moved, not copied")
 
   test("symbols methods live in SymbolService and SymbolQueries"):
     val az = analyzer
@@ -151,8 +151,8 @@ class ArchitectureSuite extends munit.FunSuite:
     )
     assertEquals(vals.filterNot(v => defined.exists(_.endsWith(v))), Nil)
     val allNames = serviceNames ++ queryNames ++ objectNames
-    val stale = List("Analyzer.scala", "AnalyzerHelpers.scala")
-      .flatMap(f => ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}$f"))
+    val stale = ArchitectureRules
+      .symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}Analyzer.scala")
       .filter(sym => allNames.exists(n => sym.endsWith(s"#$n().") || sym.endsWith(s".$n().")))
     assertEquals(stale, Nil, "moved, not copied")
     val mcpGlob = ArchitectureRules
@@ -225,8 +225,8 @@ class ArchitectureSuite extends munit.FunSuite:
       "Analyzer exposes the source service"
     )
     val allNames = serviceNames ++ annotationNames ++ textNames ++ List("fullAnnotations")
-    val stale = List("Analyzer.scala", "AnalyzerHelpers.scala")
-      .flatMap(f => ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}$f"))
+    val stale = ArchitectureRules
+      .symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}Analyzer.scala")
       .filter(sym =>
         allNames.exists(n => sym.endsWith(s"#$n().") || sym.endsWith(s".$n().")) ||
           List("outlineKinds", "annotatedDefKinds").exists(v => sym.endsWith(s"#$v."))
@@ -264,7 +264,27 @@ class ArchitectureSuite extends munit.FunSuite:
       "Analyzer exposes the implicits service"
     )
     val allNames = serviceNames ++ queryNames
-    val stale = List("Analyzer.scala", "AnalyzerHelpers.scala")
-      .flatMap(f => ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}$f"))
+    val stale = ArchitectureRules
+      .symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}Analyzer.scala")
       .filter(sym => allNames.exists(n => sym.endsWith(s"#$n().")) || sym.endsWith("#TypePattern#"))
+    assertEquals(stale, Nil, "moved, not copied")
+
+  test("callgraph methods live in CallGraphService"):
+    val az = analyzer
+    val serviceNames = List("callPath", "callHierarchy", "valueFlow")
+    val graphVals = List("CallGraphService#callGraph.", "CallGraphService#reverseCallGraph.")
+    val defined = ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}callgraph/")
+    val missing =
+      serviceNames.filterNot(n => defined.exists(_.endsWith(s"CallGraphService#$n()."))) ++
+        graphVals.filterNot(v => defined.exists(_.endsWith(v)))
+    assertEquals(missing, Nil)
+    val inAnalyzer =
+      ArchitectureRules.symbolsDefinedIn(az.ctx.index, s"${AnalysisPkg}Analyzer.scala")
+    assert(
+      inAnalyzer.exists(_.endsWith("Analyzer#callGraph.")),
+      "Analyzer exposes the call-graph service"
+    )
+    val stale = inAnalyzer.filter(sym =>
+      serviceNames.exists(n => sym.endsWith(s"#$n().")) || sym.endsWith("#reverseCallGraph.")
+    )
     assertEquals(stale, Nil, "moved, not copied")

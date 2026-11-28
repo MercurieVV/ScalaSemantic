@@ -90,23 +90,23 @@ class CompatSuite extends munit.FunSuite:
       val name = idx.symbols.keys
         .find(_.contains("VirtualBase#name"))
         .getOrElse(fail(s"[$version] no VirtualBase#name"))
-      val p1 = az.callPath(meth(entry1), meth(callVirtual))
+      val p1 = az.callGraph.callPath(meth(entry1), meth(callVirtual))
       assert(p1.path.nonEmpty, "expected entry1 -> callVirtual to be reachable")
-      val p2 = az.callPath(meth(callVirtual), meth(name))
+      val p2 = az.callGraph.callPath(meth(callVirtual), meth(name))
       assert(p2.path.nonEmpty, "expected callVirtual -> VirtualBase.name to be reachable")
 
     test(s"[$version] implicit/extension call path: triggerShout reaches extension method"):
       val triggerShout = find("triggerShout", isMethod)
       if version == "scala-2.13" then
         val shout = find("shout", isMethod)
-        val p = az.callPath(meth(triggerShout), meth(shout))
+        val p = az.callGraph.callPath(meth(triggerShout), meth(shout))
         assert(
           p.path.nonEmpty,
           "expected triggerShout -> RichString.shout to be reachable"
         )
       else
         val shout2 = find("shout2", isMethod)
-        val p = az.callPath(meth(triggerShout), meth(shout2))
+        val p = az.callGraph.callPath(meth(triggerShout), meth(shout2))
         assert(p.path.nonEmpty, "expected triggerShout -> shout2 to be reachable")
 
     test(s"[$version] no method signature renders an empty type"):

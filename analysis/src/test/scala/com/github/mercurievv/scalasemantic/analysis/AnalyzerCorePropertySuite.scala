@@ -186,7 +186,7 @@ class AnalyzerCorePropertySuite extends munit.ScalaCheckSuite:
         actualChildren == expectedChildren &&
         node.children.forall(c => checkNode(c, depthSoFar + 1, ancestors + idx))
 
-      val h = az.callHierarchy(method(methSym(rootIdx)), positiveInt(depth), direction)
+      val h = az.callGraph.callHierarchy(method(methSym(rootIdx)), positiveInt(depth), direction)
       checkNode(h.root, 0, Set.empty)
     }
 

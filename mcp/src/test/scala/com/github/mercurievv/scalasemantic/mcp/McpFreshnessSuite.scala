@@ -101,7 +101,7 @@ class McpFreshnessSuite extends munit.FunSuite:
     }
   }
 
-  // Every service group (symbols, source, structure) is derived from the one AnalysisContext of
+  // Every service group (symbols, source, callGraph, structure) is derived from the one AnalysisContext of
   // the rebuilt analyzer, so none of them may keep answering from the index captured before.
   test("every service group sees a symbol added after rebuild") {
     val root = Files.createTempDirectory("mcp-stale-groups").nn
@@ -109,12 +109,30 @@ class McpFreshnessSuite extends munit.FunSuite:
 
     withServerState(root) { builds =>
       assertEquals(call("find_symbol", J.obj("query" -> "Beta"))("count").num, 0.0)
+      val runToHelper = J.obj("from" -> "demo/Beta#run().", "to" -> "demo/Beta#helper().")
+      assertEquals(call("call_path", runToHelper)("reachable").bool, false)
 
       val beta = doc("Beta.scala", "Beta", "demo/Beta#").copy(occurrences =
         Seq(
           s.SymbolOccurrence(
             Some(s.Range(0, 6, 0, 10)),
             "demo/Beta#",
+            s.SymbolOccurrence.Role.DEFINITION
+          ),
+          // Beta#run calls Beta#helper: a call-graph edge only the rebuilt index has.
+          s.SymbolOccurrence(
+            Some(s.Range(1, 6, 1, 9)),
+            "demo/Beta#run().",
+            s.SymbolOccurrence.Role.DEFINITION
+          ),
+          s.SymbolOccurrence(
+            Some(s.Range(1, 12, 1, 18)),
+            "demo/Beta#helper().",
+            s.SymbolOccurrence.Role.REFERENCE
+          ),
+          s.SymbolOccurrence(
+            Some(s.Range(2, 6, 2, 12)),
+            "demo/Beta#helper().",
             s.SymbolOccurrence.Role.DEFINITION
           )
         )
@@ -127,6 +145,7 @@ class McpFreshnessSuite extends munit.FunSuite:
       assertEquals(usages("definitions").arr.size, 1, "symbols: find_usages")
       val outline = call("document_outline", J.obj("uri" -> "Beta.scala"))
       assertEquals(outline("outline")(0)("name").str, "Beta", "source: document_outline")
+      assertEquals(call("call_path", runToHelper)("reachable").bool, true, "callGraph: call_path")
       assertEquals(builds.get(), 2, "one rebuild serves every group")
     }
   }

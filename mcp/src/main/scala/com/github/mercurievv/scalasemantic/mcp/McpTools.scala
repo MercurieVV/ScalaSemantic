@@ -1696,7 +1696,7 @@ private[mcp] object McpToolsGroupB:
             "(pass `detailed` for edge locations). Use for reachability / how A reaches B — for direct " +
             "callers of a single method, use find_usages."
         ) { a =>
-          val p = az.callPath(
+          val p = az.callGraph.callPath(
             validatedArg(MethodSymbol.from(a.from)),
             validatedArg(MethodSymbol.from(a.to))
           )
@@ -1726,7 +1726,7 @@ private[mcp] object McpToolsGroupB:
             case Some("callers") => "callers"
             case _               => "callees"
           val depth = validatedArg(PositiveInt.from(a.depth.getOrElse(3), "depth"))
-          val h = az.callHierarchy(symbol, depth, direction)
+          val h = az.callGraph.callHierarchy(symbol, depth, direction)
           CallHierarchyResult(
             symbol = h.symbol,
             name = h.displayName,
@@ -2375,7 +2375,7 @@ private[mcp] object McpToolsGroupD:
           symOpt match
             case None      => jobj(Some("found" -> J.bool(false)))
             case Some(sym) =>
-              val r = az.valueFlow(
+              val r = az.callGraph.valueFlow(
                 sym,
                 validatedArg(PositiveInt.from(a.maxDepth.getOrElse(5), "maxDepth")),
                 a.stopOnTypeWidening.getOrElse(true)

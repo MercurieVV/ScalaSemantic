@@ -13,7 +13,8 @@ import org.scalacheck.Prop.forAll
 import scala.meta.internal.semanticdb as s
 import scala.util.Try
 
-/** Property-based tests for the pure helper methods in [[implicits.ImplicitQueries]] that are
+/** Property-based tests for the pure helper methods in [[symbols.SymbolQueries]],
+  * [[render.TypeRenderer]], [[implicits.ImplicitQueries]] and [[source.SourceText]] that are
   * stateless or only depend on the empty index. These are fast, filter-safe, and cover behaviours
   * that the example-based [[AnalyzerHelpersSuite]] expresses as a fixed list of concrete inputs.
   *

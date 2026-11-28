@@ -186,15 +186,15 @@ class AnalyzerCoreSuite extends munit.FunSuite:
       occ(s"${P}M#c().", REFERENCE, 3),
       occ(s"${P}M#c().", DEFINITION, 4)
     )
-    val p = az.callPath(method(s"${P}M#a()."), method(s"${P}M#c()."))
+    val p = az.callGraph.callPath(method(s"${P}M#a()."), method(s"${P}M#c()."))
     assertEquals(p.path.map(_.displayName), List("a", "b", "c"))
     assertEquals(
       p.edges.map(e => e.from.displayName -> e.to.displayName),
       List("a" -> "b", "b" -> "c")
     )
-    val self = az.callPath(method(s"${P}M#a()."), method(s"${P}M#a()."))
+    val self = az.callGraph.callPath(method(s"${P}M#a()."), method(s"${P}M#a()."))
     assertEquals(self.path.map(_.displayName), List("a"))
-    val unreachable = az.callPath(method(s"${P}M#c()."), method(s"${P}M#a()."))
+    val unreachable = az.callGraph.callPath(method(s"${P}M#c()."), method(s"${P}M#a()."))
     assertEquals(unreachable.path, Nil)
 
   // --- call hierarchy -------------------------------------------------------
@@ -211,6 +211,6 @@ class AnalyzerCoreSuite extends munit.FunSuite:
     val a = meth(s"${P}M#a().", "a")
     val b = meth(s"${P}M#b().", "b")
     val az = analyzer(a, b)(occ(s"${P}M#a().", DEFINITION, 0), occ(s"${P}M#b().", REFERENCE, 1))
-    val h = az.callHierarchy(method(s"${P}M#a()."), positiveInt(2), "callees")
+    val h = az.callGraph.callHierarchy(method(s"${P}M#a()."), positiveInt(2), "callees")
     assertEquals(h.direction, "callees")
     assertEquals(h.depth, 2)
