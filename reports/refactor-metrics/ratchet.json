@@ -1,5 +1,5 @@
 {
-  "maxFileLines": 1738,
+  "maxFileLines": 1735,
   "filesOver400": 6,
   "forbiddenEdgeRefs": 4,
   "forbiddenEdges": [
@@ -10,7 +10,7 @@
   "maxMainScc": 1,
   "maxLayer": 12,
   "maxEfferent": 21,
-  "maxHub": 210,
+  "maxHub": 180,
   "cohesion": {
     "domain": 1,
     "mcp": 0.9804511278195489,
@@ -23,7 +23,7 @@
   "mainSequenceDistance": {
     "domain": 0.9770114942528736,
     "mcp": 0,
-    "wire": 0.4545454545454546,
+    "wire": 0.4411764705882353,
     "analysis": 0.25,
     "pc": 0.6666666666666667,
     "core": 1,
@@ -33,7 +33,7 @@
     "com/github/mercurievv/scalasemantic/mcp/J.V#",
     "com/github/mercurievv/scalasemantic/mcp/J."
   ],
-  "jUses": 319,
+  "jUses": 279,
   "cloneGroups": 9,
   "crossModuleClones": 0,
   "mutableGlobals": 8,
