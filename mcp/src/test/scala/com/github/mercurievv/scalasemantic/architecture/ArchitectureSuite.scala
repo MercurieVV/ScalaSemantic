@@ -5,6 +5,7 @@ import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
 import java.nio.file.Paths
+import scala.meta.internal.semanticdb.{SymbolInformation, TextDocument}
 
 /** Dogfood ratchet: no architecture metric may get worse than
   * `reports/refactor-metrics/ratchet.json`. A change that improves a metric regenerates the ratchet
@@ -42,6 +43,20 @@ class ArchitectureSuite extends munit.FunSuite:
     assertEquals(RefactorMetrics.ratchetViolations(within, b), Nil)
     val beyond = b.copy(cohesion = b.cohesion.view.mapValues(_ - tol * 2).toMap)
     assertEquals(RefactorMetrics.ratchetViolations(beyond, b).size, b.cohesion.size)
+
+  test("symbolsDefinedIn skips SemanticDB whose source file no longer exists"):
+    val orphan = TextDocument(
+      uri = "analysis/src/main/scala/com/example/MovedAway.scala",
+      symbols = Seq(SymbolInformation(symbol = "com/example/MovedAway#"))
+    )
+    val live = TextDocument(
+      uri =
+        "mcp/src/test/scala/com/github/mercurievv/scalasemantic/architecture/ArchitectureRules.scala",
+      symbols = Seq(SymbolInformation(symbol = "com/example/Live#"))
+    )
+    val index = SemanticIndex(Vector(orphan, live))
+    assertEquals(ArchitectureRules.symbolsDefinedIn(index, "analysis/"), Nil)
+    assertEquals(ArchitectureRules.symbolsDefinedIn(index, "mcp/"), List("com/example/Live#"))
 
   private val AnalysisPkg = "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/"
 

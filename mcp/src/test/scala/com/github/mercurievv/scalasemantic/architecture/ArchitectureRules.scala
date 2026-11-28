@@ -2,6 +2,9 @@ package com.github.mercurievv.scalasemantic.architecture
 
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
+import java.nio.file.{Files, Path, Paths}
+import scala.meta.internal.semanticdb.TextDocument
+
 /** The intended module dependency rules, and the exemptions the metrics honour. */
 object ArchitectureRules:
 
@@ -34,13 +37,24 @@ object ArchitectureRules:
     */
   val fanOutExempt: Set[String] = Set("ModelCodecs.", "AnalysisCodecs.")
 
+  /** False for an orphan: a SemanticDB document whose source file under `root` no longer exists.
+    * Mill keeps the `.semanticdb` of a moved or deleted source until a clean build, so an orphan
+    * still names symbols at their old location.
+    */
+  def hasSource(root: Path)(doc: TextDocument): Boolean = Files.exists(root.resolve(doc.uri))
+
   /** The non-local symbols the index records as defined in documents whose uri starts with
     * `uriPrefix` — which package directory a symbol physically lives in, for the structural tests
-    * that pin each Analyzer service's methods to its own package.
+    * that pin each Analyzer service's methods to its own package. Orphan documents (see
+    * [[hasSource]], resolved against `root`) are skipped.
     */
-  def symbolsDefinedIn(index: SemanticIndex, uriPrefix: String): List[String] =
+  def symbolsDefinedIn(
+      index: SemanticIndex,
+      uriPrefix: String,
+      root: Path = Paths.get(".")
+  ): List[String] =
     index.documents.iterator
-      .filter(_.uri.startsWith(uriPrefix))
+      .filter(d => d.uri.startsWith(uriPrefix) && hasSource(root)(d))
       .flatMap(_.symbols.iterator.map(_.symbol))
       .filterNot(index.isLocal)
       .toList

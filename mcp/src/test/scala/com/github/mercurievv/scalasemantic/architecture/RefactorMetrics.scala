@@ -63,8 +63,9 @@ object RefactorMetrics:
 
   def snapshot(root: Path): MetricsSnapshot =
     val full = SemanticIndex.fromProject(root.toString)
-    // main sources only: test code must not feed Ca/Ce/layer/cohesion/distance or the var count
-    val index = SemanticIndex(full.documents.filter(isMainDoc))
+    // main sources only: test code must not feed Ca/Ce/layer/cohesion/distance or the var count;
+    // orphans of moved sources would count their symbols twice
+    val index = SemanticIndex(full.documents.filter(d => isMainDoc(d) && hasSource(root)(d)))
     val analyzer = Analyzer(AnalysisContext(index))
     val st: StructureResult = analyzer.structure()
     val prod = productModules.toSet
