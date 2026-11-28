@@ -5,6 +5,10 @@ import com.github.mercurievv.scalasemantic.analysis.structure.ContractClauses
 import com.github.mercurievv.scalasemantic.analysis.structure.LiteralTokens
 import com.github.mercurievv.scalasemantic.analysis.source.*
 import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
+import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolResolution
+import com.github.mercurievv.scalasemantic.mcp.tools.ToolResults
+import com.github.mercurievv.scalasemantic.mcp.tools.ToolResults.notFound
+import com.github.mercurievv.scalasemantic.mcp.tools.ToolResults.notFoundUri
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.model.ContractResult
@@ -16,8 +20,6 @@ import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs.given
 import com.github.mercurievv.scalasemantic.wire.api.*
 import io.circe.Json
 import io.circe.syntax.*
-
-import scala.meta.internal.semanticdb.Scala.*
 
 /** One `search_text` hit: a plain (not symbol-resolved) match of the query on `line` (0-based) of
   * `uri`, with the full matching line's text.
@@ -244,229 +246,6 @@ private[mcp] object McpToolsSupport:
   private[mcp] def includeWant(include: Option[List[String]]): String => Boolean =
     val wanted = include.map(_.toSet)
     section => wanted.forall(_.contains(section))
-
-  private[mcp] def notFound(symbol: String): Json =
-    jobj(Some("symbol" -> J.str(symbol)), Some("found" -> J.bool(false)))
-
-  private[mcp] def notFoundUri(uri: String): Json =
-    jobj(Some("uri" -> J.str(uri)), Some("found" -> J.bool(false)))
-
-  /** Resolve a tool's `symbol` argument that accepts EITHER a raw SemanticDB symbol (e.g.
-    * `com/ollo/SuperClass#method().`) OR a friendlier dotted FQN (e.g.
-    * `com.ollo.SuperClass.method()` — a trailing `()` is stripped). Tried as a raw symbol FIRST,
-    * but only accepted if it actually resolves to a definition in the index — scalameta's symbol
-    * grammar happens to also accept a plain dotted FQN as a (bogus, non-existent) chain of term
-    * symbols, so syntactic validity alone is not enough to tell the two forms apart. Otherwise
-    * treated as an FQN: its leaf name is fed to `findSymbol(_, exact = true)`, preferring the
-    * candidate whose own dotted FQN (`az.source.dottedFqn`) matches; on ambiguity (several
-    * same-named candidates, none matching the given owner path) the first candidate is returned
-    * together with a `note` explaining the fallback. `None` if the raw string resolves neither as a
-    * symbol nor to any known name — shared by `symbol_source` and `source_around_position`.
-    */
-  private[mcp] def resolveSymbolOrFqn(az: Analyzer, raw: String): Option[(String, Option[String])] =
-    val src = az.source
-    val direct =
-      SemanticDbSymbol.from(raw).toOption.filter(v => src.symbolDefinitionRange(v.value).isDefined)
-    direct match
-      case Some(v) => Some((v.value, None))
-      case None    =>
-        val segments = raw.stripSuffix("()").split("[.#]").filter(_.nonEmpty).toList
-        segments.lastOption.flatMap { leaf =>
-          val candidates = az.symbols.findSymbol(leaf, exact = true)
-          val ownerMatch = candidates.find(c =>
-            src.dottedFqn(c.symbol).split("\\.").toList.takeRight(segments.size) == segments
-          )
-          (ownerMatch, candidates) match
-            case (Some(exact), _)      => Some((exact.symbol, None))
-            case (None, single :: Nil) => Some((single.symbol, None))
-            case (None, first :: _)    =>
-              Some(
-                (first.symbol, Some(s"ambiguous FQN '$raw'; using first candidate ${first.symbol}"))
-              )
-            case (None, Nil) => None
-        }
-
-  /** Whether an arg VALUE looks like a file path rather than a SemanticDB symbol. A value that
-    * parses as a [[SemanticDbSymbol]] is NEVER a file path — almost every global symbol contains
-    * `/`, so a `/` check alone misclassifies symbols (e.g. `pkg/Type.valName.`) as files and the
-    * subsequent outline lookup fails with the misleading "file not indexed" instead of answering
-    * about the symbol. Otherwise: contains a `/`, ends in a recognized source-file extension, or
-    * actually exists as a regular file under `root`. Used by
-    * [[resolveTypeArg]]/[[resolveMethodArg]] and [[resolveRangeTarget]] to decide the file-path
-    * branch — tried only AFTER the value already failed to parse as the symbol type the caller
-    * wants.
-    */
-  private[mcp] def looksLikeFilePath(value: String, root: java.nio.file.Path): Boolean =
-    SemanticDbSymbol.from(value).isLeft && (
-      value.contains("/") || value.endsWith(".scala") || value.endsWith(".sc") ||
-        value.endsWith(".mill") || java.nio.file.Files.isRegularFile(root.resolve(value))
-    )
-
-  /** A kind-precise reason why `raw` is not a `<wanted>` symbol, replacing the old blanket "not a
-    * symbol or an existing file" for values that ARE symbols of the wrong kind. `wanted` is the
-    * full phrase, e.g. `"a method"` or `"a type"`, so messages read "symbol is a type, not a
-    * method: …".
-    */
-  private[mcp] def notWantedSymbolError(az: Analyzer, wanted: String, raw: String): String =
-    SemanticDbSymbol.from(raw) match
-      case Right(sym) =>
-        val v = sym.value
-        if !az.symbols.hasSymbol(v) then s"symbol not found in index: $v"
-        else if v.desc.isType then s"symbol is a type, not $wanted: $v"
-        else if v.desc.isMethod then s"symbol is a method, not $wanted: $v"
-        else s"symbol is a term (a val/var/object), not $wanted: $v"
-      case Left(_) => s"not a symbol or an existing file: $raw"
-
-  /** Resolve a `RangeSelector.Entry.target` to the `DocumentUri` `source_ranges` should read: a
-    * literal file path (appending `.scala` when the given path doesn't already exist as-is) for a
-    * file-shaped target, or the defining file of a resolved symbol/FQN otherwise — same resolution
-    * `symbol_source` uses via [[resolveSymbolOrFqn]], minus its own definition range (the caller
-    * supplies the range explicitly). `None` when neither resolves.
-    */
-  private[mcp] def resolveRangeTarget(
-      az: Analyzer,
-      root: java.nio.file.Path,
-      target: String
-  ): Option[DocumentUri] =
-    if looksLikeFilePath(target, root) then
-      val candidate =
-        if java.nio.file.Files.isRegularFile(root.resolve(target)) then target
-        else s"$target.scala"
-      if java.nio.file.Files.isRegularFile(root.resolve(candidate)) then
-        DocumentUri.from(candidate).toOption
-      else None
-    else
-      resolveSymbolOrFqn(az, target).flatMap { case (sym, _) =>
-        az.source.symbolDefinitionRange(sym).map { case (uri, _) => uri }
-      }
-
-  /** Every [[OutlineEntry]] in `entries`, flattened depth-first (parents before children) — turns
-    * `outline`'s nested tree into a flat list so callers can filter by `kind` regardless of nesting
-    * depth (e.g. every method anywhere in a file, not just top-level ones).
-    */
-  private[mcp] def flattenOutline(entries: List[OutlineEntry]): List[OutlineEntry] =
-    entries.flatMap(e => e :: flattenOutline(e.children))
-
-  private[mcp] val TypeOutlineKinds: Set[SymbolKind] =
-    Set(SymbolKind.Class, SymbolKind.Trait, SymbolKind.Object, SymbolKind.Type)
-
-  /** Resolve a tool's `symbol` argument that ALSO accepts a FILE PATH, for tools whose primary
-    * input is a type symbol (`class_hierarchy`, `members`). If the value parses as a [[TypeSymbol]]
-    * it is returned as a single-item list unchanged (existing behavior). Otherwise, if it
-    * [[looksLikeFilePath]], the file's TOP-LEVEL `CLASS`/`TRAIT`/`OBJECT`/`TYPE` outline entries
-    * are returned instead — letting a caller who only knows the file operate without first calling
-    * `find_symbol`. Errors (`error`, surfaced as an MCP tool error) when the value is neither a
-    * valid type symbol nor an existing file.
-    */
-  private[mcp] def resolveTypeArg(
-      az: Analyzer,
-      root: java.nio.file.Path,
-      a: Json,
-      key: String
-  ): List[TypeSymbol] = resolveTypeArg(az, root, argStr(a, key))
-
-  /** A type symbol, or a file path — the file's types. */
-  private[mcp] def resolveTypeArg(
-      az: Analyzer,
-      root: java.nio.file.Path,
-      raw: String
-  ): List[TypeSymbol] =
-    TypeSymbol.from(raw) match
-      case Right(sym) => List(sym)
-      case Left(_)    =>
-        if looksLikeFilePath(raw, root) then
-          val uri = validatedArg(DocumentUri.from(raw))
-          if !java.nio.file.Files.isRegularFile(root.resolve(uri.value)) then
-            error(s"not a symbol or an existing file: $raw")
-          else
-            val (engine, _) = outlineEngine(az, root, uri)
-            engine.source.outline(uri) match
-              case None          => error(s"file not indexed: $raw")
-              case Some(entries) =>
-                entries
-                  .filter(e => TypeOutlineKinds.contains(e.kind))
-                  .flatMap(e => TypeSymbol.from(e.symbol).toOption)
-        else error(notWantedSymbolError(az, "a type", raw))
-
-  /** Same as [[resolveTypeArg]] but for tools whose primary input is a METHOD symbol
-    * (`method_signature`, `find_overloads`). A file's methods are not top-level outline entries
-    * (they nest under their owning type), so the file-path branch flattens the WHOLE outline and
-    * keeps every `METHOD`-kind entry, anywhere in the file.
-    */
-  private[mcp] def resolveMethodArg(
-      az: Analyzer,
-      root: java.nio.file.Path,
-      a: Json,
-      key: String
-  ): List[MethodSymbol] = resolveMethodArg(az, root, argStr(a, key))
-
-  /** A method symbol, or a file path — the file's methods. */
-  private[mcp] def resolveMethodArg(
-      az: Analyzer,
-      root: java.nio.file.Path,
-      raw: String
-  ): List[MethodSymbol] =
-    MethodSymbol.from(raw) match
-      case Right(sym) => List(sym)
-      case Left(_)    =>
-        if looksLikeFilePath(raw, root) then
-          val uri = validatedArg(DocumentUri.from(raw))
-          if !java.nio.file.Files.isRegularFile(root.resolve(uri.value)) then
-            error(s"not a symbol or an existing file: $raw")
-          else
-            val (engine, _) = outlineEngine(az, root, uri)
-            engine.source.outline(uri) match
-              case None          => error(s"file not indexed: $raw")
-              case Some(entries) =>
-                flattenOutline(entries)
-                  .filter(_.kind == SymbolKind.Method)
-                  .flatMap(e => MethodSymbol.from(e.symbol).toOption)
-        else error(notWantedSymbolError(az, "a method", raw))
-
-  /** Same as [[resolveMethodArg]] but the symbol parse accepts the union [[MethodOrTermSymbol]] (a
-    * `def`, `val` or `var`) — `method_signature`'s input surface, where rejecting a val/term symbol
-    * up front is precisely the bug this resolver exists to avoid (it was misdiagnosed as a file
-    * path and reported "file not indexed"). The file-path branch is unchanged (methods only; values
-    * are addressable by symbol).
-    */
-  private[mcp] def resolveMethodOrTermArg(
-      az: Analyzer,
-      root: java.nio.file.Path,
-      a: Json,
-      key: String
-  ): List[MethodOrTermSymbol] = resolveMethodOrTermArg(az, root, argStr(a, key))
-
-  /** A method/val/var symbol, or a file path — the file's methods. */
-  private[mcp] def resolveMethodOrTermArg(
-      az: Analyzer,
-      root: java.nio.file.Path,
-      raw: String
-  ): List[MethodOrTermSymbol] =
-    MethodOrTermSymbol.from(raw) match
-      case Right(sym) => List(sym)
-      case Left(_)    =>
-        if looksLikeFilePath(raw, root) then
-          val uri = validatedArg(DocumentUri.from(raw))
-          if !java.nio.file.Files.isRegularFile(root.resolve(uri.value)) then
-            error(s"not a symbol or an existing file: $raw")
-          else
-            val (engine, _) = outlineEngine(az, root, uri)
-            engine.source.outline(uri) match
-              case None          => error(s"file not indexed: $raw")
-              case Some(entries) =>
-                flattenOutline(entries)
-                  .filter(_.kind == SymbolKind.Method)
-                  .flatMap(e => MethodOrTermSymbol.from(e.symbol).toOption)
-        else error(notWantedSymbolError(az, "a method or value", raw))
-
-  /** The `{ candidates, note }` disambiguation object [[resolveTypeArg]]/[[resolveMethodArg]]
-    * callers return in place of running the tool when a file path resolved to MORE than one symbol.
-    */
-  private[mcp] def candidatesJson(symbols: List[String]): Json =
-    jobj(
-      Some("candidates" -> strs(symbols)),
-      Some("note" -> J.str("file defines multiple symbols; re-call with one symbol"))
-    )
 
   /** Build an object from optional fields, dropping the absent ones (token discipline). */
   private[mcp] def jobj(fields: Option[(String, Json)]*): Json =
@@ -711,38 +490,36 @@ private[mcp] object McpToolsGroupA:
             "and overlays it on the index so types referenced from other files still resolve. (The " +
             "server must have been started with a classpath for `source` to take effect.)"
         ) { a =>
-          resolveMethodOrTermArg(az, root, a.symbol) match
-            case Nil           => Lookup.Missing(a.symbol)
-            case symbol :: Nil =>
-              val engine = (a.uri, a.source) match
-                case (Some(u), Some(src)) =>
-                  val uri = validatedArg(DocumentUri.from(u))
-                  az.withBuffer(root.resolve(uri.value).toUri, src, uri.value)
-                case _ => az
-              engine.symbols.methodOrTermSignature(symbol) match
-                case None    => Lookup.Missing(symbol.value)
-                case Some(m) =>
-                  val detailed = a.detailed.getOrElse(false)
-                  Lookup.Found(
-                    MethodSignatureResult(
-                      symbol = symbol.value,
-                      signature = m.rendered,
-                      typeParameters =
-                        Option.when(detailed && m.typeParameters.nonEmpty)(m.typeParameters.toList),
-                      parameterLists = Option.when(detailed && m.parameterLists.nonEmpty)(
-                        m.parameterLists.toList.map(pl =>
-                          ParameterListOut(
-                            pl.isImplicit,
-                            pl.parameters.toList.map(p =>
-                              ParameterOut(p.name, p.tpe, Option.when(p.isImplicit)(true))
-                            )
+          ToolResults.lookup(SymbolResolution.methodOrTerm(az, root, a.symbol)) { symbol =>
+            val engine = (a.uri, a.source) match
+              case (Some(u), Some(src)) =>
+                val uri = validatedArg(DocumentUri.from(u))
+                az.withBuffer(root.resolve(uri.value).toUri, src, uri.value)
+              case _ => az
+            engine.symbols.methodOrTermSignature(symbol) match
+              case None    => Lookup.Missing(symbol.value)
+              case Some(m) =>
+                val detailed = a.detailed.getOrElse(false)
+                Lookup.Found(
+                  MethodSignatureResult(
+                    symbol = symbol.value,
+                    signature = m.rendered,
+                    typeParameters =
+                      Option.when(detailed && m.typeParameters.nonEmpty)(m.typeParameters.toList),
+                    parameterLists = Option.when(detailed && m.parameterLists.nonEmpty)(
+                      m.parameterLists.toList.map(pl =>
+                        ParameterListOut(
+                          pl.isImplicit,
+                          pl.parameters.toList.map(p =>
+                            ParameterOut(p.name, p.tpe, Option.when(p.isImplicit)(true))
                           )
                         )
-                      ),
-                      returnType = Option.when(detailed)(m.returnType)
-                    )
+                      )
+                    ),
+                    returnType = Option.when(detailed)(m.returnType)
                   )
-            case candidates => Lookup.Ambiguous(candidates.map(_.value))
+                )
+          }
         }
       ),
       toolDef(
@@ -755,33 +532,31 @@ private[mcp] object McpToolsGroupA:
             "OR a file path; a file defining several types returns `{ candidates }` to re-call with " +
             "one."
         ) { a =>
-          resolveTypeArg(az, root, a.symbol) match
-            case Nil           => Lookup.Missing(a.symbol)
-            case symbol :: Nil =>
-              val detailed = a.detailed.getOrElse(false)
-              val want = includeWant(a.include)
-              az.symbols.classHierarchy(symbol, a.pathFilter) match
-                case None    => Lookup.Missing(symbol.value)
-                case Some(h) =>
-                  val m =
-                    if a.metrics.getOrElse(false) then
-                      az.structure.metricsOf(symbol.value).toList.headOption
-                    else None
-                  def section(name: String, rs: List[SymbolRef]): Option[List[RefOut]] =
-                    Option.when(want(name) && rs.nonEmpty)(rs.map(RefOut.from(_, detailed)))
-                  Lookup.Found(
-                    ClassHierarchyResult(
-                      symbol = symbol.value,
-                      name = h.displayName,
-                      layer = m.map(_.combined.layer),
-                      centrality = m.map(s => round3(s.combined.centrality)),
-                      inCycle = m.flatMap(s => Option.when(s.combined.inCycle)(true)),
-                      parents = section("parents", h.parents),
-                      linearization = section("linearization", h.linearization),
-                      knownSubtypes = section("knownSubtypes", h.knownSubtypes)
-                    )
+          ToolResults.lookup(SymbolResolution.typeSymbol(az, root, a.symbol)) { symbol =>
+            val detailed = a.detailed.getOrElse(false)
+            val want = includeWant(a.include)
+            az.symbols.classHierarchy(symbol, a.pathFilter) match
+              case None    => Lookup.Missing(symbol.value)
+              case Some(h) =>
+                val m =
+                  if a.metrics.getOrElse(false) then
+                    az.structure.metricsOf(symbol.value).toList.headOption
+                  else None
+                def section(name: String, rs: List[SymbolRef]): Option[List[RefOut]] =
+                  Option.when(want(name) && rs.nonEmpty)(rs.map(RefOut.from(_, detailed)))
+                Lookup.Found(
+                  ClassHierarchyResult(
+                    symbol = symbol.value,
+                    name = h.displayName,
+                    layer = m.map(_.combined.layer),
+                    centrality = m.map(s => round3(s.combined.centrality)),
+                    inCycle = m.flatMap(s => Option.when(s.combined.inCycle)(true)),
+                    parents = section("parents", h.parents),
+                    linearization = section("linearization", h.linearization),
+                    knownSubtypes = section("knownSubtypes", h.knownSubtypes)
                   )
-            case candidates => Lookup.Ambiguous(candidates.map(_.value))
+                )
+          }
         }
       ),
       toolDef(
@@ -793,20 +568,18 @@ private[mcp] object McpToolsGroupA:
             "or a file path — a file defining exactly one method returns its overloads; several " +
             "methods return `{ candidates }` to re-call with one."
         ) { a =>
-          resolveMethodArg(az, root, a.symbol) match
-            case Nil           => Lookup.Missing(a.symbol)
-            case symbol :: Nil =>
-              val o = az.symbols.findOverloads(symbol)
-              Lookup.Found(
-                FindOverloadsResult(
-                  name = o.name,
-                  overloads = o.overloads.toList.map(_.rendered),
-                  inheritedOverloads = Option.when(o.inheritedOverloads.nonEmpty)(
-                    o.inheritedOverloads.toList.map(_.rendered)
-                  )
+          ToolResults.lookup(SymbolResolution.methodSymbol(az, root, a.symbol)) { symbol =>
+            val o = az.symbols.findOverloads(symbol)
+            Lookup.Found(
+              FindOverloadsResult(
+                name = o.name,
+                overloads = o.overloads.toList.map(_.rendered),
+                inheritedOverloads = Option.when(o.inheritedOverloads.nonEmpty)(
+                  o.inheritedOverloads.toList.map(_.rendered)
                 )
               )
-            case candidates => Lookup.Ambiguous(candidates.map(_.value))
+            )
+          }
         }
       )
     )
@@ -825,32 +598,30 @@ private[mcp] object McpToolsGroupB:
             "symbol OR a file path; a file defining several types returns `{ candidates }` to re-call " +
             "with one."
         ) { a =>
-          resolveTypeArg(az, root, a.symbol) match
-            case Nil           => Lookup.Missing(a.symbol)
-            case symbol :: Nil =>
-              val detailed = a.detailed.getOrElse(false)
-              val want = includeWant(a.include)
-              az.symbols.members(symbol, a.pathFilter) match
-                case None    => Lookup.Missing(symbol.value)
-                case Some(m) =>
-                  Lookup.Found(
-                    MembersOut(
-                      symbol = symbol.value,
-                      name = m.displayName,
-                      declared = Option.when(want("declared") && m.declared.nonEmpty)(
-                        m.declared.toList.map(mi =>
-                          if detailed then NameOr.Full(MemberOut.detailed(mi))
-                          else NameOr.Name(mi.displayName)
-                        )
-                      ),
-                      inherited = Option.when(want("inherited") && m.inherited.nonEmpty)(
-                        m.inherited.toList.map(mi =>
-                          if detailed then MemberOut.detailed(mi) else MemberOut.brief(mi)
-                        )
+          ToolResults.lookup(SymbolResolution.typeSymbol(az, root, a.symbol)) { symbol =>
+            val detailed = a.detailed.getOrElse(false)
+            val want = includeWant(a.include)
+            az.symbols.members(symbol, a.pathFilter) match
+              case None    => Lookup.Missing(symbol.value)
+              case Some(m) =>
+                Lookup.Found(
+                  MembersOut(
+                    symbol = symbol.value,
+                    name = m.displayName,
+                    declared = Option.when(want("declared") && m.declared.nonEmpty)(
+                      m.declared.toList.map(mi =>
+                        if detailed then NameOr.Full(MemberOut.detailed(mi))
+                        else NameOr.Name(mi.displayName)
+                      )
+                    ),
+                    inherited = Option.when(want("inherited") && m.inherited.nonEmpty)(
+                      m.inherited.toList.map(mi =>
+                        if detailed then MemberOut.detailed(mi) else MemberOut.brief(mi)
                       )
                     )
                   )
-            case candidates => Lookup.Ambiguous(candidates.map(_.value))
+                )
+          }
         }
       ),
       toolDef(
@@ -1461,16 +1232,15 @@ private[mcp] object McpToolsGroupC:
             "can jump straight to the real file."
         ) { a =>
           val raw = a.symbol
-          resolveSymbolOrFqn(az, raw) match
-            case None              => notFound(raw)
-            case Some((sym, note)) =>
-              az.source.symbolDefinitionRange(sym) match
-                case None               => notFound(raw)
-                case Some((uri, range)) =>
-                  RangeRendering.render(az, root, uri, range, a.viewOptions).map(_.asJson) match
-                    case None      => notFoundUri(uri.value)
-                    case Some(res) =>
-                      note.fold(res)(n => J.objOf(res.obj.toSeq :+ ("note" -> J.str(n))))
+          ToolResults.orNotFound(SymbolResolution.symbolOrFqn(az, raw), raw) { (sym, note) =>
+            az.source.symbolDefinitionRange(sym) match
+              case None               => notFound(raw)
+              case Some((uri, range)) =>
+                RangeRendering.render(az, root, uri, range, a.viewOptions).map(_.asJson) match
+                  case None      => notFoundUri(uri.value)
+                  case Some(res) =>
+                    note.fold(res)(n => J.objOf(res.obj.toSeq :+ ("note" -> J.str(n))))
+          }
         }
       ),
       toolDef(
@@ -1916,8 +1686,8 @@ private[mcp] object McpToolsGroupD:
             case Right(entries) =>
               val argsWithDefaultDetail = a.copy(detail = a.detail.orElse(Some("full")))
               val results = entries.flatMap { entry =>
-                resolveRangeTarget(az, root, entry.target) match
-                  case None =>
+                SymbolResolution.rangeTarget(az, root, entry.target) match
+                  case Left(_) =>
                     List(
                       jobj(
                         Some("target" -> J.str(entry.target)),
@@ -1929,7 +1699,7 @@ private[mcp] object McpToolsGroupD:
                         )
                       )
                     )
-                  case Some(uri) =>
+                  case Right((uri, _)) =>
                     entry.ranges.map { lr =>
                       SourceRange.from(lr.startLine - 1, 0, lr.endLine, 0) match
                         case Left(err) =>

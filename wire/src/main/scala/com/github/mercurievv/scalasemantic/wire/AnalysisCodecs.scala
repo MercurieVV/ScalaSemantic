@@ -22,7 +22,10 @@ import com.github.mercurievv.scalasemantic.model.ReferenceResult
 import com.github.mercurievv.scalasemantic.model.RenderedFile
 import com.github.mercurievv.scalasemantic.model.RenderedRange
 import com.github.mercurievv.scalasemantic.model.RenderedView
+import com.github.mercurievv.scalasemantic.model.ResolutionError
 import io.circe.Encoder
+import io.circe.Json
+import io.circe.JsonObject
 import sttp.tapir.Schema
 
 /** The JSON wire shape of the analysis models that tools return as they are (ADR 0006): circe
@@ -130,3 +133,17 @@ object AnalysisCodecs:
       "annotations describe the compiled version, so a note may name code " +
       "the file no longer contains. Recompile and call refresh_workspace " +
       "for annotations that match this text."
+
+  // ---- symbol-argument resolution -----------------------------------------------------------
+
+  /** A [[ResolutionError]] on the wire: `{error}` holding the message a tool error has always
+    * carried, plus the symbols it names (`candidates` of a file, else `suggestions`), if any.
+    */
+  given Encoder.AsObject[ResolutionError] = Encoder.AsObject.instance: e =>
+    JsonObject.fromIterable(
+      ("error" -> Json.fromString(ResolutionError.message(e))) ::
+        ResolutionError
+          .named(e)
+          .toList
+          .map((key, symbols) => key -> Json.fromValues(symbols.map(Json.fromString)))
+    )
