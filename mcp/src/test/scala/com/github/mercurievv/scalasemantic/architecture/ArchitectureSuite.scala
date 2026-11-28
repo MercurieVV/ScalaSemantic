@@ -38,7 +38,7 @@ class ArchitectureSuite extends munit.FunSuite:
     val worseCohesion = b.copy(cohesion = b.cohesion.view.mapValues(_ - 0.1).toMap)
     assertEquals(
       RefactorMetrics.ratchetViolations(worseCohesion, b).size,
-      b.cohesion.removedAll(RefactorMetrics.CohesionExempt).size
+      b.cohesion.size
     )
 
   test("cohesion drops within CohesionTolerance are not violations; larger ones are"):
@@ -49,7 +49,7 @@ class ArchitectureSuite extends munit.FunSuite:
     val beyond = b.copy(cohesion = b.cohesion.view.mapValues(_ - tol * 2).toMap)
     assertEquals(
       RefactorMetrics.ratchetViolations(beyond, b).size,
-      b.cohesion.removedAll(RefactorMetrics.CohesionExempt).size
+      b.cohesion.size
     )
 
   test("symbolsDefinedIn skips SemanticDB whose source file no longer exists"):

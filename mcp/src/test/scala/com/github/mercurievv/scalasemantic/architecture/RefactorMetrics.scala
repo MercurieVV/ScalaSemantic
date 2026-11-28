@@ -90,7 +90,14 @@ object RefactorMetrics:
     val cohesion = productModules.map { m =>
       // Outgoing edges only: being depended on is not a cohesion defect, so incoming references
       // must not count against a module (a leaf like `core` would otherwise score near zero).
-      val outgoing = deps.filter(d => moduleOf(d.from) == m).map(_.weight).sum
+      // References along an allowed module edge (e.g. mcp -> wire) are the intended layering, not
+      // a cohesion defect: only intra-module and disallowed outgoing references are counted
+      // (approved by user 2026-11-28; replaces the per-module wire exemption).
+      val ok = allowed.getOrElse(m, Set.empty[String])
+      val outgoing = deps
+        .filter(d => moduleOf(d.from) == m && !ok(moduleOf(d.to)))
+        .map(_.weight)
+        .sum
       val intra = deps.filter(d => moduleOf(d.from) == m && moduleOf(d.to) == m).map(_.weight).sum
       m -> (if outgoing == 0 then 0.0 else intra.toDouble / outgoing)
     }.toMap
@@ -175,12 +182,6 @@ object RefactorMetrics:
     */
   val CohesionTolerance: Double = 0.005
 
-  /** Modules whose cohesion is not ratcheted. `wire` is the codec module: referencing `domain` is
-    * its job, so every new encoder lowers intra/(intra+outgoing) without any design regression
-    * (approved by user 2026-11-28; same reasoning as its fan-out exemption).
-    */
-  val CohesionExempt: Set[String] = Set("wire")
-
   /** Modules whose main-sequence distance is not ratcheted. `domain` is a pure data-model module:
     * concrete and stable by design, so D ≈ 1 is expected and only gameable by do-nothing traits
     * (approved by user 2026-11-28).
@@ -221,7 +222,7 @@ object RefactorMetrics:
         "cohesion",
         HigherIsBetter,
         current.cohesion,
-        ratchet.cohesion.removedAll(CohesionExempt),
+        ratchet.cohesion,
         CohesionTolerance
       ) ++
       perModule(
