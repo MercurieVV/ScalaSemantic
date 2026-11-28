@@ -18,21 +18,6 @@ private[analysis] final class AnalyzerHelpers(
     locals: Map[String, s.SymbolInformation] = Map.empty
 ):
 
-  /** A symbol's information. A local (`local0`, …) resolves only through `locals` — the symbols of
-    * the one document being analysed — because local ids restart in every file and the index-wide
-    * table maps each one to whichever file defined it last.
-    */
-  private def symbolInfo(symbol: String): Option[s.SymbolInformation] =
-    if index.isLocal(symbol) then locals.get(symbol) else index.info(symbol)
-
-  /** A symbol's display name: a local this document defines by its own entry. Any other local falls
-    * back to the index-wide table — the shared helpers render method signatures whose types mention
-    * local types (structural refinements, local classes) without a document at hand, and a name is
-    * far less wrong than an empty type. Types and given resolution stay strict ([[symbolInfo]]).
-    */
-  private def nameOf(symbol: String): String =
-    locals.get(symbol).map(_.displayName).getOrElse(index.displayName(symbol))
-
   /** Type and signature rendering over the same index and locals. */
   private val tr = TypeRenderer(index, locals)
 
@@ -50,7 +35,7 @@ private[analysis] final class AnalyzerHelpers(
   )
 
   def includeInOutline(symbol: String): Boolean =
-    !index.isLocal(symbol) && symbolInfo(symbol).exists { si =>
+    !index.isLocal(symbol) && tr.symbolInfo(symbol).exists { si =>
       outlineKinds.contains(si.kind) && si.displayName.nonEmpty && si.displayName != "<init>"
     }
 
@@ -146,15 +131,15 @@ private[analysis] final class AnalyzerHelpers(
     * `Ordering.Int` val) tells the reader nothing — render `Show[A]` / `Ordering[Int]` instead.
     */
   private def givenDisplay(symbol: String): String =
-    val name = nameOf(symbol)
+    val name = tr.nameOf(symbol)
     val uninformative = name.isEmpty || name.contains('$') || name.headOption.exists(_.isUpper)
     if !uninformative then name
     else
-      val tpe = tr.renderType(symbolInfo(symbol).map(tr.valueType).getOrElse(s.Type.Empty))
+      val tpe = tr.renderType(tr.symbolInfo(symbol).map(tr.valueType).getOrElse(s.Type.Empty))
       if tpe.nonEmpty then tpe
       else
         // stdlib givens (`Ordering.Int`) carry no indexed signature — synthesize `Owner[Name]`.
-        val owner = nameOf(index.owner(symbol))
+        val owner = tr.nameOf(index.owner(symbol))
         if owner.nonEmpty && name.nonEmpty then s"$owner[$name]" else name
 
   /** The call a synthetic's function applies to, for anchoring a type-args note: `render`, `a.map`,
@@ -233,7 +218,7 @@ private[analysis] final class AnalyzerHelpers(
         val base = renderTree(t.qualifier, sourceLines, typeApps)
         val name = t.id.map(renderTree(_, sourceLines, typeApps)).getOrElse("")
         if base.isEmpty then name else s"$base.$name"
-      case t: s.IdTree       => nameOf(t.symbol)
+      case t: s.IdTree       => tr.nameOf(t.symbol)
       case t: s.OriginalTree =>
         originalText(t.range, sourceLines, typeApps)
       case _ => ""
@@ -304,7 +289,7 @@ private[analysis] final class AnalyzerHelpers(
   ): Option[SourceAnnotation] =
     if occ.role != s.SymbolOccurrence.Role.DEFINITION then None
     else
-      symbolInfo(occ.symbol)
+      tr.symbolInfo(occ.symbol)
         .filter(si => annotatedDefKinds.contains(si.kind) && si.displayName != "<init>")
         .flatMap { si =>
           val declared = si.signature match
@@ -485,7 +470,7 @@ private[analysis] final class AnalyzerHelpers(
 
   /** A local symbol's display name (locals carry no descriptor, so fall back to the index). */
   def localName(symbol: String): String =
-    symbolInfo(symbol).map(_.displayName).filter(_.nonEmpty).getOrElse(symbol)
+    tr.symbolInfo(symbol).map(_.displayName).filter(_.nonEmpty).getOrElse(symbol)
 
   // --- path / glob predicates -----------------------------------------------
 
@@ -527,7 +512,7 @@ private[analysis] final class AnalyzerHelpers(
 
   /** Depth-first transitive parents (excluding `symbol` itself), de-duplicated by first sight. */
   def linearize(symbol: String): List[String] =
-    def parentsOf(sym: String): List[String] = symbolInfo(sym).map(directParents).getOrElse(Nil)
+    def parentsOf(sym: String): List[String] = tr.symbolInfo(sym).map(directParents).getOrElse(Nil)
     @annotation.tailrec
     def loop(queue: List[String], seen: Set[String], acc: List[String]): List[String] =
       queue match
@@ -563,7 +548,7 @@ private[analysis] final class AnalyzerHelpers(
     val k = info.kind
     tr.isImplicit(info) &&
     (k == s.SymbolInformation.Kind.OBJECT || k == s.SymbolInformation.Kind.METHOD) &&
-    !symbolInfo(index.owner(info.symbol)).exists(tr.isImplicit)
+    !tr.symbolInfo(index.owner(info.symbol)).exists(tr.isImplicit)
 
   /** The type an implicit instance provides: a given object's first non-Object parent, or a given
     * def/val's result type (unwrapping the synthetic self-class a `given ... with` emits).
@@ -579,11 +564,11 @@ private[analysis] final class AnalyzerHelpers(
     * with the interface that class extends; otherwise return `tpe` unchanged.
     */
   def unwrapSelfClass(tpe: s.Type, givenName: String): s.Type =
-    val isSelfClass = parentSymbol(tpe).exists(sym => nameOf(sym) == givenName)
+    val isSelfClass = parentSymbol(tpe).exists(sym => tr.nameOf(sym) == givenName)
     if !isSelfClass then tpe
     else
       parentSymbol(tpe)
-        .flatMap(symbolInfo)
+        .flatMap(tr.symbolInfo)
         .map(_.signature)
         .collect { case c: s.ClassSignature => c.parents.find(notObject) }
         .flatten
@@ -597,7 +582,7 @@ private[analysis] final class AnalyzerHelpers(
     info.signature match
       case m: s.MethodSignature =>
         m.parameterLists.toList
-          .flatMap(scope => scopeInfos(Some(scope)))
+          .flatMap(scope => tr.scopeInfos(Some(scope)))
           .filter(tr.isImplicit)
           .flatMap(p => parentSymbol(tr.valueType(p)))
       case _ => Nil
@@ -606,7 +591,7 @@ private[analysis] final class AnalyzerHelpers(
     info.signature match
       case m: s.MethodSignature =>
         m.parameterLists.toList
-          .flatMap(scope => scopeInfos(Some(scope)))
+          .flatMap(scope => tr.scopeInfos(Some(scope)))
           .filter(tr.isImplicit)
           .map(tr.valueType)
       case _ => Nil
@@ -615,9 +600,9 @@ private[analysis] final class AnalyzerHelpers(
 
   /** Member symbols declared in a type's `ClassSignature.declarations` scope. */
   def declarationSymbols(symbol: String): List[String] =
-    symbolInfo(symbol)
+    tr.symbolInfo(symbol)
       .flatMap(_.signature match
-        case c: s.ClassSignature => Some(scopeInfos(c.declarations).map(_.symbol).toList)
+        case c: s.ClassSignature => Some(tr.scopeInfos(c.declarations).map(_.symbol).toList)
         case _                   => None)
       .getOrElse(Nil)
 
@@ -647,7 +632,8 @@ private[analysis] final class AnalyzerHelpers(
     */
   def isCaseLike(symbol: String): Boolean =
     classSymbolOf(symbol).exists { cls =>
-      symbolInfo(cls).exists(si => (si.properties & s.SymbolInformation.Property.CASE.value) != 0)
+      tr.symbolInfo(cls)
+        .exists(si => (si.properties & s.SymbolInformation.Property.CASE.value) != 0)
     }
 
   /** Symbols generated for a product record, each labelled by how it relates to the class, in a
@@ -664,7 +650,7 @@ private[analysis] final class AnalyzerHelpers(
         companion.map("companion" -> _).toList
           ++ constructors.map("constructors" -> _)
           ++ decls.filter(named("copy")).map("copy" -> _)
-          ++ decls.filter(s => paramNames.contains(nameOf(s))).map("accessors" -> _)
+          ++ decls.filter(s => paramNames.contains(tr.nameOf(s))).map("accessors" -> _)
           ++ companion.toList.flatMap(declarationSymbols).collect {
             case s if named("apply")(s)   => "apply" -> s
             case s if named("unapply")(s) => "unapply" -> s
@@ -677,25 +663,25 @@ private[analysis] final class AnalyzerHelpers(
     */
   private def constructorParamNames(constructors: List[String]): Set[String] =
     constructors
-      .flatMap(symbolInfo)
+      .flatMap(tr.symbolInfo)
       .collect { case si =>
         si.signature match
           case m: s.MethodSignature =>
             m.parameterLists.headOption.toList.flatMap(sc =>
-              scopeInfos(Some(sc)).map(_.displayName)
+              tr.scopeInfos(Some(sc)).map(_.displayName)
             )
           case _ => Nil
       }
       .flatten
       .toSet
 
-  private def named(name: String)(symbol: String): Boolean = nameOf(symbol) == name
+  private def named(name: String)(symbol: String): Boolean = tr.nameOf(symbol) == name
 
   private def known(symbol: String): Boolean =
-    symbolInfo(symbol).isDefined || index.occurrencesOf(symbol).nonEmpty
+    tr.symbolInfo(symbol).isDefined || index.occurrencesOf(symbol).nonEmpty
 
   def memberInfo(member: String, declaredIn: String): MemberInfo =
-    MemberInfo(member, nameOf(member), kindName(member), symbolRef(declaredIn))
+    MemberInfo(member, tr.nameOf(member), kindName(member), symbolRef(declaredIn))
 
   /** Whether the 0-based `(line, character)` position lies inside the half-open range `r`
     * (inclusive of start, exclusive of end). Thin `s.Range` adapter over the formally-verified
@@ -729,22 +715,16 @@ private[analysis] final class AnalyzerHelpers(
     )
 
   def symbolRef(symbol: String): SymbolRef =
-    SymbolRef(symbol, nameOf(symbol), kindName(symbol))
+    SymbolRef(symbol, tr.nameOf(symbol), kindName(symbol))
 
   def kindName(symbol: String): SymbolKind =
-    SymbolKind.from(symbolInfo(symbol).map(_.kind.toString).getOrElse("UNKNOWN"))
+    SymbolKind.from(tr.symbolInfo(symbol).map(_.kind.toString).getOrElse("UNKNOWN"))
 
   def parentSymbol(tpe: s.Type): Option[String] =
     tpe match
       case s.TypeRef(_, sym, _) => Some(sym)
       case s.SingleType(_, sym) => Some(sym)
       case _                    => None
-
-  def scopeInfos(scope: Option[s.Scope]): Seq[s.SymbolInformation] =
-    scope.toSeq.flatMap { sc =>
-      if sc.hardlinks.nonEmpty then sc.hardlinks
-      else sc.symlinks.flatMap(symbolInfo)
-    }
 
 private[analysis] object AnalyzerHelpers:
 

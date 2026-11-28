@@ -38,10 +38,6 @@ final class Analyzer(val ctx: AnalysisContext):
 
   private val tr = TypeRenderer(index)
 
-  /** [[tr]] that also resolves `doc`'s own locals — see [[helpersFor]]. */
-  private def rendererFor(doc: s.TextDocument): TypeRenderer =
-    TypeRenderer(index, localsOf(doc))
-
   private def localsOf(doc: s.TextDocument): Map[String, s.SymbolInformation] =
     doc.symbols.iterator.filter(si => index.isLocal(si.symbol)).map(si => si.symbol -> si).toMap
 
@@ -524,8 +520,9 @@ final class Analyzer(val ctx: AnalysisContext):
       doc: s.TextDocument,
       sourceLines: IndexedSeq[String]
   ): List[SourceAnnotation] =
-    val h = helpersFor(doc)
-    val tr = rendererFor(doc)
+    val locals = localsOf(doc)
+    val h = AnalyzerHelpers(index, locals)
+    val tr = TypeRenderer(index, locals)
     def rangeKey(r: s.Range): (Int, Int, Int) = (r.startLine, r.startCharacter, r.endCharacter)
     def contains(outer: s.Range, inner: s.Range): Boolean =
       outer.startLine <= inner.startLine && outer.endLine >= inner.endLine &&
@@ -850,8 +847,9 @@ final class Analyzer(val ctx: AnalysisContext):
     val docUri = uri.value
     val name = methodName.value
     index.document(docUri).map { doc =>
-      val h = helpersFor(doc)
-      val tr = rendererFor(doc)
+      val locals = localsOf(doc)
+      val h = AnalyzerHelpers(index, locals)
+      val tr = TypeRenderer(index, locals)
       def inSelection(r: s.Range): Boolean =
         range.contains(r.startLine, r.startCharacter, r.endLine, r.endCharacter)
       def afterSelection(r: s.Range): Boolean =
@@ -1047,9 +1045,9 @@ final class Analyzer(val ctx: AnalysisContext):
       val name = index.displayName(sym)
       info.signature match
         case m: s.MethodSignature =>
-          val tparams = h.scopeInfos(m.typeParameters).map(_.displayName).toList
+          val tparams = tr.scopeInfos(m.typeParameters).map(_.displayName).toList
           val plists = m.parameterLists.map { scope =>
-            val params = h
+            val params = tr
               .scopeInfos(Some(scope))
               .map { p =>
                 Parameter(p.displayName, tr.renderType(tr.valueType(p)), tr.isImplicit(p))
@@ -1669,7 +1667,7 @@ final class Analyzer(val ctx: AnalysisContext):
         .info(methodSym)
         .map(_.signature)
         .collect { case m: s.MethodSignature =>
-          m.parameterLists.flatMap(sc => h.scopeInfos(Some(sc)).map(_.symbol)).toList
+          m.parameterLists.flatMap(sc => tr.scopeInfos(Some(sc)).map(_.symbol)).toList
         }
         .getOrElse(Nil)
 

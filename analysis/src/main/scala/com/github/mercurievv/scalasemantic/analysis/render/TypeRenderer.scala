@@ -16,17 +16,19 @@ private[analysis] final class TypeRenderer(
 ):
 
   /** A symbol's information; a local resolves only through `locals` (see the class doc). */
-  private def symbolInfo(symbol: String): Option[s.SymbolInformation] =
+  private[analysis] def symbolInfo(symbol: String): Option[s.SymbolInformation] =
     if index.isLocal(symbol) then locals.get(symbol) else index.info(symbol)
 
-  /** A symbol's display name: a local this document defines by its own entry, any other symbol —
-    * locals of other documents included — by the index-wide table, since a name is far less wrong
-    * than an empty type.
+  /** A symbol's display name: a local this document defines by its own entry. Any other local falls
+    * back to the index-wide table — the renderer renders method signatures whose types mention
+    * local types (structural refinements, local classes) without a document at hand, and a name is
+    * far less wrong than an empty type. Types and given resolution stay strict ([[symbolInfo]]).
     */
-  private def nameOf(symbol: String): String =
+  private[analysis] def nameOf(symbol: String): String =
     locals.get(symbol).map(_.displayName).getOrElse(index.displayName(symbol))
 
-  private def scopeInfos(scope: Option[s.Scope]): Seq[s.SymbolInformation] =
+  /** The symbols a scope declares: its hardlinked infos, else its symlinks resolved. */
+  private[analysis] def scopeInfos(scope: Option[s.Scope]): Seq[s.SymbolInformation] =
     scope.toSeq.flatMap { sc =>
       if sc.hardlinks.nonEmpty then sc.hardlinks
       else sc.symlinks.flatMap(symbolInfo)
