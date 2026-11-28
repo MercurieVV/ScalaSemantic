@@ -110,6 +110,21 @@ object SourceContext:
     if !Files.isRegularFile(file) then None
     else text.orElse(readFileText(file)).flatMap(src => ctx.bufferOnly(file.toUri, src, uri.value))
 
+  /** The PC-only context that answers about `uri` when the compiled index does not hold it (see
+    * [[pcFallback]], over the on-disk text); `None` when the index holds it, or when no fallback is
+    * possible. The single rule for which engine outlines or types a file.
+    */
+  def unindexedFallback(
+      ctx: AnalysisContext,
+      root: Path,
+      uri: DocumentUri
+  ): Option[AnalysisContext] =
+    if isIndexed(ctx, uri) then None else pcFallback(ctx, root, uri, None)
+
+  /** Whether the compiled index of `ctx` holds the document at `uri`. */
+  def isIndexed(ctx: AnalysisContext, uri: DocumentUri): Boolean =
+    ctx.index.document(uri.value).isDefined
+
   /** Best-effort read of `file`'s bytes — `None` when it cannot be read. */
   def readFileBytes(file: Path): Option[Array[Byte]] =
     try Some(Files.readAllBytes(file).nn)

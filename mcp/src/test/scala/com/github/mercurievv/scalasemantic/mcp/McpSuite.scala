@@ -1176,6 +1176,22 @@ class McpSuite extends munit.FunSuite:
     assert(!full.obj.contains("typeParameters"), full.noSpaces)
   }
 
+  test("an unresolved symbol argument is a tool error whose text is the plain message") {
+    def errorText(args: Json): String =
+      val resp = callResponse("method_signature", args).getOrElse(fail("no response"))
+      assertEquals(resp("result")("isError").bool, true)
+      resp("result")("content")(0)("text").str
+    val missing = "com/github/mercurievv/scalasemantic/fixtures/NoSuchThing#"
+    assertEquals(
+      errorText(J.obj("symbol" -> missing)),
+      s"error: symbol not found in index: $missing"
+    )
+    assertEquals(
+      errorText(J.obj("symbol" -> Animal)),
+      s"error: symbol is a type, not a method or value: $Animal"
+    )
+  }
+
   test("method_signature reports a type symbol as a type, not a method or value") {
     val resp = callResponse("method_signature", J.obj("symbol" -> Animal))
       .getOrElse(fail("no response"))

@@ -28,11 +28,9 @@ class SymbolResolutionSuite extends munit.FunSuite:
   test("a raw symbol that is defined resolves to itself, with no note"):
     assertEquals(SymbolResolution.symbolOrFqn(az, AnalyzerSym), Right((AnalyzerSym, None)))
 
-  test("a typo is not found, with the intended symbol among the suggestions"):
-    SymbolResolution.symbolOrFqn(az, AnalyzerFqn.replace("Analyzer", "Analyzr")) match
-      case Left(ResolutionError.NotFound(_, suggestions)) =>
-        assert(suggestions.exists(_.symbol == AnalyzerSym), suggestions.toString)
-      case other => fail(s"expected NotFound, got $other")
+  test("a typo is not found"):
+    val typo = AnalyzerFqn.replace("Analyzer", "Analyzr")
+    assertEquals(SymbolResolution.symbolOrFqn(az, typo), Left(ResolutionError.NotFound(typo)))
 
   test("a method symbol given where a type is wanted is the wrong kind"):
     val method = AnalyzerSym + "withBuffer()."
@@ -51,9 +49,10 @@ class SymbolResolutionSuite extends munit.FunSuite:
 
   test("a symbol missing from the index is not found"):
     val missing = "com/github/mercurievv/scalasemantic/analysis/NoSuchThing#"
-    SymbolResolution.methodOrTerm(az, root, missing) match
-      case Left(ResolutionError.NotFound(q, _)) => assertEquals(q, missing)
-      case other                                => fail(s"expected NotFound, got $other")
+    assertEquals(
+      SymbolResolution.methodOrTerm(az, root, missing),
+      Left(ResolutionError.NotFound(missing))
+    )
 
   test("a file path defining one type resolves to that type"):
     assertEquals(
@@ -72,7 +71,46 @@ class SymbolResolutionSuite extends munit.FunSuite:
   test("a file path that does not exist is not found"):
     assertEquals(
       SymbolResolution.methodSymbol(az, root, "no/such/File.scala"),
-      Left(ResolutionError.NotFound("no/such/File.scala", Nil))
+      Left(ResolutionError.NotFound("no/such/File.scala"))
+    )
+
+  test("a file path defining none of the wanted kind is NoneDefined"):
+    // Main.scala holds only top-level defs: methods, but no type.
+    val main = "mcp/src/main/scala/com/github/mercurievv/scalasemantic/Main.scala"
+    assertEquals(
+      SymbolResolution.typeSymbol(az, root, main),
+      Left(ResolutionError.NoneDefined(main))
+    )
+
+  test("an existing file neither the index nor a PC backend can outline is FileNotIndexed"):
+    // A root outside the project: the file exists on disk, but the index has no document for it
+    // and this analyzer has no presentation compiler to fall back to.
+    val tmp = java.nio.file.Files.createTempDirectory("symres").nn
+    java.nio.file.Files.writeString(tmp.resolve("Loose.scala"), "class Loose\n")
+    assertEquals(
+      SymbolResolution.typeSymbol(az, tmp, "Loose.scala"),
+      Left(ResolutionError.FileNotIndexed("Loose.scala"))
+    )
+
+  test("each error reads as its plain message"):
+    val sym = "com/github/mercurievv/scalasemantic/analysis/NoSuchThing#"
+    assertEquals(
+      List(
+        ResolutionError.NotFound(sym),
+        ResolutionError.NotFound("no such thing"),
+        ResolutionError.NoneDefined("A.scala"),
+        ResolutionError.Ambiguous("A.scala", Nil),
+        ResolutionError.WrongKind(sym, "a method", SymbolKind.Class),
+        ResolutionError.FileNotIndexed("A.scala")
+      ).map(ResolutionError.message),
+      List(
+        s"symbol not found in index: $sym",
+        "not a symbol or an existing file: no such thing",
+        "no matching symbol defined in: A.scala",
+        "several symbols defined in: A.scala; re-call with one symbol",
+        s"symbol is a type, not a method: $sym",
+        "file not indexed: A.scala"
+      )
     )
 
   test("a range target names a file, or the file defining a symbol"):

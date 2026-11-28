@@ -162,17 +162,16 @@ private[mcp] object McpToolsSupport:
   private[mcp] def withPcFallback(res: Json, uri: String): Json =
     J.objOf(res.obj.toSeq ++ pcFallbackFields(uri))
 
-  /** A PC-only analyzer over the ON-DISK text of `uri` (the file must exist), `None` without a PC
-    * backend — the automatic fallback for a file that exists but has no compiled index entry. The
-    * caller decides when to consult it (only for uris [[Analyzer.isDocumentIndexed]] says are not
-    * indexed).
+  /** A PC-only analyzer over the ON-DISK text of `uri` when the compiled index does not hold it
+    * (see [[SourceContext.unindexedFallback]]); `None` when the index holds it, the file does not
+    * exist, or there is no PC backend.
     */
   private[mcp] def diskPcAnalyzer(
       az: Analyzer,
       root: java.nio.file.Path,
       uri: DocumentUri
   ): Option[Analyzer] =
-    SourceContext.pcFallback(az.ctx, root, uri, None).map(Analyzer(_))
+    SourceContext.unindexedFallback(az.ctx, root, uri).map(Analyzer(_))
 
   /** The analyzer that can answer about `uri`: the compiled index when it holds the document,
     * otherwise a PC-only typecheck of the on-disk text (file must exist AND a PC backend must be
@@ -183,11 +182,7 @@ private[mcp] object McpToolsSupport:
       root: java.nio.file.Path,
       uri: DocumentUri
   ): (Analyzer, Boolean) =
-    if az.isDocumentIndexed(uri) then (az, false)
-    else
-      diskPcAnalyzer(az, root, uri) match
-        case Some(pc) => (pc, true)
-        case None     => (az, false)
+    diskPcAnalyzer(az, root, uri).fold((az, false))((_, true))
 
   private[mcp] def usageHitJson(hit: UsageHit): Json =
     jobj(
@@ -1099,8 +1094,7 @@ private[mcp] object McpToolsGroupC:
           val explicit =
             a.source.flatMap(src => az.bufferOnly(root.resolve(uri.value).toUri, src, uri.value))
           val autoFallback =
-            if explicit.isDefined || az.isDocumentIndexed(uri) then None
-            else diskPcAnalyzer(az, root, uri)
+            if explicit.isDefined then None else diskPcAnalyzer(az, root, uri)
           val engine = explicit.orElse(autoFallback).getOrElse(az)
           val query = a.query
           val symbol = a.symbol
@@ -1232,7 +1226,7 @@ private[mcp] object McpToolsGroupC:
             "can jump straight to the real file."
         ) { a =>
           val raw = a.symbol
-          ToolResults.orNotFound(SymbolResolution.symbolOrFqn(az, raw), raw) { (sym, note) =>
+          ToolResults.orNotFound(SymbolResolution.symbolOrFqn(az, raw)) { (sym, note) =>
             az.source.symbolDefinitionRange(sym) match
               case None               => notFound(raw)
               case Some((uri, range)) =>
@@ -1686,8 +1680,8 @@ private[mcp] object McpToolsGroupD:
             case Right(entries) =>
               val argsWithDefaultDetail = a.copy(detail = a.detail.orElse(Some("full")))
               val results = entries.flatMap { entry =>
-                SymbolResolution.rangeTarget(az, root, entry.target) match
-                  case Left(_) =>
+                ToolResults.resolved(SymbolResolution.rangeTarget(az, root, entry.target)) {
+                  case ResolutionError.NotFound(_) =>
                     List(
                       jobj(
                         Some("target" -> J.str(entry.target)),
@@ -1699,40 +1693,41 @@ private[mcp] object McpToolsGroupD:
                         )
                       )
                     )
-                  case Right((uri, _)) =>
-                    entry.ranges.map { lr =>
-                      SourceRange.from(lr.startLine - 1, 0, lr.endLine, 0) match
-                        case Left(err) =>
-                          jobj(
-                            Some("target" -> J.str(entry.target)),
-                            Some("requestedRange" -> J.str(s"${lr.startLine}-${lr.endLine}")),
-                            Some("found" -> J.bool(false)),
-                            Some("error" -> J.str(err))
-                          )
-                        case Right(range) =>
-                          RangeRendering
-                            .renderEnriched(az, root, uri, range, argsWithDefaultDetail.viewOptions)
-                            .map(_.asJson) match
-                            case None =>
-                              jobj(
-                                Some("target" -> J.str(entry.target)),
-                                Some(
-                                  "requestedRange" -> J.str(s"${lr.startLine}-${lr.endLine}")
+                } { (uri, _) =>
+                  entry.ranges.map { lr =>
+                    SourceRange.from(lr.startLine - 1, 0, lr.endLine, 0) match
+                      case Left(err) =>
+                        jobj(
+                          Some("target" -> J.str(entry.target)),
+                          Some("requestedRange" -> J.str(s"${lr.startLine}-${lr.endLine}")),
+                          Some("found" -> J.bool(false)),
+                          Some("error" -> J.str(err))
+                        )
+                      case Right(range) =>
+                        RangeRendering
+                          .renderEnriched(az, root, uri, range, argsWithDefaultDetail.viewOptions)
+                          .map(_.asJson) match
+                          case None =>
+                            jobj(
+                              Some("target" -> J.str(entry.target)),
+                              Some(
+                                "requestedRange" -> J.str(s"${lr.startLine}-${lr.endLine}")
+                              ),
+                              Some("found" -> J.bool(false)),
+                              Some("error" -> J.str(s"'${uri.value}' has no such range"))
+                            )
+                          case Some(res) =>
+                            J.objOf(
+                              res.obj.toSeq ++ Seq(
+                                "target" -> J.str(entry.target),
+                                "requestedRange" -> J.str(
+                                  s"${lr.startLine}-${lr.endLine}"
                                 ),
-                                Some("found" -> J.bool(false)),
-                                Some("error" -> J.str(s"'${uri.value}' has no such range"))
+                                "found" -> J.bool(true)
                               )
-                            case Some(res) =>
-                              J.objOf(
-                                res.obj.toSeq ++ Seq(
-                                  "target" -> J.str(entry.target),
-                                  "requestedRange" -> J.str(
-                                    s"${lr.startLine}-${lr.endLine}"
-                                  ),
-                                  "found" -> J.bool(true)
-                                )
-                              )
-                    }
+                            )
+                  }
+                }
               }
               jobj(
                 Some("query" -> J.str(query)),

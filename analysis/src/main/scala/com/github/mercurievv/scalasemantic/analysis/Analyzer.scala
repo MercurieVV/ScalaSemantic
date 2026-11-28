@@ -3,6 +3,7 @@ package com.github.mercurievv.scalasemantic.analysis
 import com.github.mercurievv.scalasemantic.analysis.callgraph.CallGraphService
 import com.github.mercurievv.scalasemantic.analysis.implicits.ImplicitService
 import com.github.mercurievv.scalasemantic.analysis.plans.PlanService
+import com.github.mercurievv.scalasemantic.analysis.source.SourceContext
 import com.github.mercurievv.scalasemantic.analysis.source.SourceService
 import com.github.mercurievv.scalasemantic.analysis.structure.StructureService
 import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolService
@@ -55,7 +56,7 @@ final class Analyzer(val ctx: AnalysisContext):
   /** True when the index holds a compiled document for `uri` — distinguishes "file not
     * compiled/indexed" from "compiled but nothing matched" without running the query.
     */
-  def isDocumentIndexed(uri: DocumentUri): Boolean = index.document(uri.value).isDefined
+  def isDocumentIndexed(uri: DocumentUri): Boolean = SourceContext.isIndexed(ctx, uri)
 
   /** An analyzer whose index has `code` (the live contents of the file at `fileUri`) overlaid via
     * the presentation compiler, the overlaid document keyed by `docUri` so it replaces the matching

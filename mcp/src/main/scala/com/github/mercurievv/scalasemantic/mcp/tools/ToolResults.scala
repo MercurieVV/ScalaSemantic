@@ -2,35 +2,41 @@ package com.github.mercurievv.scalasemantic.mcp.tools
 
 import com.github.mercurievv.scalasemantic.mcp.McpToolsSupport
 import com.github.mercurievv.scalasemantic.model.ResolutionError
-import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs.given
 import com.github.mercurievv.scalasemantic.wire.api.Lookup
 import io.circe.Json
-import io.circe.syntax.*
 
 /** How a tool's outcome becomes its MCP result. A symbol argument that did not resolve is a tool
   * error (`isError`, raised like every tool error: the server turns a failing tool into an error
-  * result, never a protocol error) carrying the encoded [[ResolutionError]] with its suggestions or
-  * candidates. This object is the one place a [[ResolutionError]] is mapped.
+  * result, never a protocol error) whose text is [[ResolutionError.message]], unless the tool
+  * answers that failure itself. [[resolved]] is the one place a [[ResolutionError]] is mapped; the
+  * other combinators are its specialisations.
   */
 object ToolResults:
 
+  /** `f` of the resolved value; a failure `answered` covers is that answer, any other one the tool
+    * error carrying its message.
+    */
+  def resolved[A, B](e: Either[ResolutionError, A])(
+      answered: PartialFunction[ResolutionError, B]
+  )(f: A => B): B =
+    e.fold(err => answered.applyOrElse(err, failed), f)
+
   /** `f` of the resolved value, or the tool error for the failed resolution. */
-  def fromResolution[A](e: Either[ResolutionError, A])(f: A => Json): Json =
-    e.fold(failed, f)
+  def fromResolution[A, B](e: Either[ResolutionError, A])(f: A => B): B =
+    resolved(e)(PartialFunction.empty)(f)
 
   /** [[fromResolution]] for the tools that accept a symbol OR a file path: a file standing for
     * several symbols answers `{candidates, note}`, one standing for none `{symbol, found:false}`.
     */
   def lookup[A, B](e: Either[ResolutionError, A])(f: A => Lookup[B]): Lookup[B] =
-    e match
-      case Left(ResolutionError.Ambiguous(query, Nil)) => Lookup.Missing(query)
-      case Left(ResolutionError.Ambiguous(_, found))   => Lookup.Ambiguous(found.map(_.symbol))
-      case Left(other)                                 => failed(other)
-      case Right(a)                                    => f(a)
+    resolved[A, Lookup[B]](e) {
+      case ResolutionError.NoneDefined(query)  => Lookup.Missing(query)
+      case ResolutionError.Ambiguous(_, found) => Lookup.Ambiguous(found.map(_.symbol))
+    }(f)
 
   /** For tools whose miss is an empty answer rather than an error: `{symbol, found:false}`. */
-  def orNotFound[A](e: Either[ResolutionError, A], query: String)(f: A => Json): Json =
-    e.fold(_ => notFound(query), f)
+  def orNotFound[A](e: Either[ResolutionError, A])(f: A => Json): Json =
+    resolved[A, Json](e) { case ResolutionError.NotFound(query) => notFound(query) }(f)
 
   /** `{symbol, found:false}`: the symbol did not resolve. */
   def notFound(symbol: String): Json =
@@ -41,4 +47,4 @@ object ToolResults:
     Json.obj("uri" -> Json.fromString(uri), "found" -> Json.False)
 
   private def failed(e: ResolutionError): Nothing =
-    McpToolsSupport.error(e.asJson.noSpaces)
+    McpToolsSupport.error(ResolutionError.message(e))

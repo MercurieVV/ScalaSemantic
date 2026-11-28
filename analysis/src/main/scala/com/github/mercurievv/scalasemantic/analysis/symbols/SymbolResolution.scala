@@ -23,7 +23,7 @@ object SymbolResolution:
     * validity alone cannot tell the two forms apart. Otherwise its leaf name is looked up exactly,
     * preferring the candidate whose own dotted FQN matches; among several same-named candidates
     * with none matching the owner path, the first is returned with a note explaining the fallback.
-    * Unknown names are [[ResolutionError.NotFound]] with near misses of the leaf name.
+    * Unknown names are [[ResolutionError.NotFound]].
     */
   def symbolOrFqn(az: Analyzer, raw: String): Either[ResolutionError, (String, Option[String])] =
     val src = az.source
@@ -46,10 +46,10 @@ object SymbolResolution:
               (first.symbol, Some(s"ambiguous FQN '$raw'; using first candidate ${first.symbol}"))
             )
           case (None, Nil) =>
-            Left(ResolutionError.NotFound(raw, leaf.flatMap(az.symbols.nearMisses)))
+            Left(ResolutionError.NotFound(raw))
 
-  /** A type symbol, or a file path standing for the file's TOP-LEVEL classes, traits, objects and
-    * type aliases.
+  /** A type symbol, or a file path standing for the file's TOP-LEVEL classes, traits and type
+    * aliases.
     */
   def typeSymbol(az: Analyzer, root: Path, raw: String): Either[ResolutionError, TypeSymbol] =
     TypeSymbol
@@ -57,7 +57,7 @@ object SymbolResolution:
       .left
       .flatMap(_ =>
         fileSymbol(az, root, raw, "a type")(
-          _.filter(e => TypeKinds.contains(e.kind)),
+          _.filter(e => SymbolKind.TypeKinds.contains(e.kind)),
           TypeSymbol.from
         )
       )
@@ -101,17 +101,14 @@ object SymbolResolution:
         .toOption
         .filter(_ => Files.isRegularFile(root.resolve(candidate)))
         .map(uri => (uri, None))
-        .toRight(ResolutionError.NotFound(target, Nil))
+        .toRight(ResolutionError.NotFound(target))
     else
       symbolOrFqn(az, target).flatMap { (sym, note) =>
         az.source
           .symbolDefinitionRange(sym)
           .map((uri, _) => (uri, note))
-          .toRight(ResolutionError.NotFound(target, Nil))
+          .toRight(ResolutionError.NotFound(target))
       }
-
-  private val TypeKinds: Set[SymbolKind] =
-    Set(SymbolKind.Class, SymbolKind.Trait, SymbolKind.Object, SymbolKind.Type)
 
   /** Every [[OutlineEntry]] of a tree, depth-first (parents before children). */
   private def flatten(entries: List[OutlineEntry]): List[OutlineEntry] =
@@ -145,13 +142,14 @@ object SymbolResolution:
         .from(raw)
         .toOption
         .filter(uri => Files.isRegularFile(root.resolve(uri.value))) match
-        case None      => Left(ResolutionError.NotFound(raw, Nil))
+        case None      => Left(ResolutionError.NotFound(raw))
         case Some(uri) =>
           outlineOf(az, root, uri) match
             case None          => Left(ResolutionError.FileNotIndexed(raw))
             case Some(entries) =>
               pick(entries).flatMap(e => parse(e.symbol).toOption.map(a => (a, e))) match
                 case (a, _) :: Nil => Right(a)
+                case Nil           => Left(ResolutionError.NoneDefined(raw))
                 case found         =>
                   Left(
                     ResolutionError.Ambiguous(
@@ -164,23 +162,18 @@ object SymbolResolution:
     * typecheck of the on-disk text when a PC backend is available.
     */
   private def outlineOf(az: Analyzer, root: Path, uri: DocumentUri): Option[List[OutlineEntry]] =
-    if az.isDocumentIndexed(uri) then az.source.outline(uri)
-    else
-      SourceContext.pcFallback(az.ctx, root, uri, None) match
-        case Some(pc) => Analyzer(pc).source.outline(uri)
-        case None     => az.source.outline(uri)
+    SourceContext.unindexedFallback(az.ctx, root, uri).fold(az)(Analyzer(_)).source.outline(uri)
 
   /** Why a value that is no file path is not a `wanted` symbol: no symbol at all, a symbol the
-    * index does not hold (with near misses of its name), or a symbol of another kind.
+    * index does not hold, or a symbol of another kind.
     */
   private def notWanted(az: Analyzer, wanted: String, raw: String): ResolutionError =
     SemanticDbSymbol.from(raw) match
       case Right(sym) =>
         val v = sym.value
-        if !az.symbols.hasSymbol(v) then
-          ResolutionError.NotFound(v, az.symbols.nearMisses(v.desc.value))
+        if !az.symbols.hasSymbol(v) then ResolutionError.NotFound(v)
         else ResolutionError.WrongKind(v, wanted, kindOf(az, v))
-      case Left(_) => ResolutionError.NotFound(raw, Nil)
+      case Left(_) => ResolutionError.NotFound(raw)
 
   /** The kind a symbol is reported as: a type's recorded kind, `Method` for a method descriptor,
     * and for a term its recorded `Object`/`PackageObject`/`Package` kind or else `Field` (a `val`/

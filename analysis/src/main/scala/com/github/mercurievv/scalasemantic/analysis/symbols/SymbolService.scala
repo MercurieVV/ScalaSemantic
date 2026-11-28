@@ -27,13 +27,6 @@ final class SymbolService(val ctx: AnalysisContext):
     */
   def hasSymbol(symbol: String): Boolean = index.info(symbol).isDefined
 
-  /** Global symbols of the index whose display name is within the edit bound of `name`, closest
-    * first and at most [[SymbolQueries.MaxSuggestions]] — the suggestions an unresolved symbol
-    * argument is answered with. Draws on [[indexCandidates]], so a service pays for them once.
-    */
-  def nearMisses(name: String): List[SymbolRef] =
-    SymbolQueries.suggestionsFor(name, indexCandidates).map(sq.symbolRef)
-
   // --- find-symbol ----------------------------------------------------------
 
   /** Find global symbols whose display name matches `query` (case-insensitive), ranked exact >
