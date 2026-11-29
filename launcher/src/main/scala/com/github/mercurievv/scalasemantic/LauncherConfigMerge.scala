@@ -165,18 +165,20 @@ private[scalasemantic] object LauncherConfigMerge:
 
   /** `value` as a double-quoted string literal. The escapes are the common subset of JSON strings,
     * TOML basic strings and YAML double-quoted scalars, so one function serves all three formats.
+    * Every other control character (below U+0020, and DEL) becomes a `\uXXXX` escape: TOML forbids
+    * them raw in a basic string, and no output format should carry them invisibly.
     */
   def quote(value: String): String =
     "\"" + value.flatMap {
-      case '"'          => "\\\""
-      case '\\'         => "\\\\"
-      case '\b'         => "\\b"
-      case '\f'         => "\\f"
-      case '\n'         => "\\n"
-      case '\r'         => "\\r"
-      case '\t'         => "\\t"
-      case c if c < ' ' => "\\u%04x".format(c.toInt)
-      case c            => c.toString
+      case '"'                           => "\\\""
+      case '\\'                          => "\\\\"
+      case '\b'                          => "\\b"
+      case '\f'                          => "\\f"
+      case '\n'                          => "\\n"
+      case '\r'                          => "\\r"
+      case '\t'                          => "\\t"
+      case c if c < ' ' || c == '\u007f' => "\\u%04x".format(c.toInt)
+      case c                             => c.toString
     } + "\""
 
   /** The first index at or after `i` (below `limit`) that is not whitespace. */
@@ -186,7 +188,7 @@ private[scalasemantic] object LauncherConfigMerge:
   /** The index just past the closing quote of the string literal opening at `open`; `limit` when it
     * is not closed before `limit`.
     */
-  def stringEnd(s: String, open: Int, limit: Int): Int =
+  private def stringEnd(s: String, open: Int, limit: Int): Int =
     @tailrec def loop(i: Int, esc: Boolean): Int =
       if i >= limit then limit
       else

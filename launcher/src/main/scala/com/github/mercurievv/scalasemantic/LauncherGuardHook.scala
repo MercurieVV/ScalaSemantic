@@ -209,7 +209,7 @@ private[scalasemantic] object LauncherGuardHook:
     */
   @tailrec
   private def element(src: String, from: Int, limit: Int, marker: Int): Option[(Int, Int)] =
-    val start = skipWs(src, from)
+    val start = LauncherConfigMerge.skipWs(src, from, src.length)
     if start >= limit then None
     else if src.charAt(start) == ',' then element(src, start + 1, limit, marker)
     else if src.charAt(start) != '{' then None
@@ -230,7 +230,7 @@ private[scalasemantic] object LauncherGuardHook:
       val colon = src.indexOf(':', at)
       if colon < 0 then None
       else
-        val open = skipWs(src, colon + 1)
+        val open = LauncherConfigMerge.skipWs(src, colon + 1, src.length)
         if open >= src.length || (src.charAt(open) != '{' && src.charAt(open) != '[') then None
         else
           val close = LauncherConfigMerge.matchBracket(src, open)
@@ -241,7 +241,8 @@ private[scalasemantic] object LauncherGuardHook:
     @tailrec def loop(i: Int): Int =
       val at = src.indexOf(target, i)
       if at < 0 then -1
-      else if src.charAt(skipWs(src, at + target.length)) == ':' then at
+      else if src.charAt(LauncherConfigMerge.skipWs(src, at + target.length, src.length)) == ':'
+      then at
       else loop(at + target.length)
     loop(0)
 
@@ -258,7 +259,7 @@ private[scalasemantic] object LauncherGuardHook:
     * hand-written.
     */
   private def cut(src: String, from: Int, to: Int): String =
-    val afterWs = skipWs(src, to)
+    val afterWs = LauncherConfigMerge.skipWs(src, to, src.length)
     val end = if afterWs < src.length && src.charAt(afterWs) == ',' then afterWs + 1 else to
     // A trailing comma is the separator to take; without one this was the last element, and the
     // comma that has to go is the one in front of it.
@@ -273,10 +274,6 @@ private[scalasemantic] object LauncherGuardHook:
         lineStart
       else start0
     src.substring(0, start) + src.substring(end)
-
-  @tailrec
-  private def skipWs(s: String, i: Int): Int =
-    if i < s.length && s.charAt(i).isWhitespace then skipWs(s, i + 1) else i
 
   @tailrec
   private def backWs(s: String, i: Int): Int =
