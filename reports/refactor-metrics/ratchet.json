@@ -1,5 +1,5 @@
 {
-  "maxFileLines": 1365,
+  "maxFileLines": 572,
   "filesOver400": 6,
   "forbiddenEdgeRefs": 0,
   "forbiddenEdges": [],
@@ -7,7 +7,7 @@
   "maxMainScc": 1,
   "maxLayer": 11,
   "maxEfferent": 21,
-  "maxHub": 105,
+  "maxHub": 99,
   "cohesion": {
     "domain": 1,
     "mcp": 1,
