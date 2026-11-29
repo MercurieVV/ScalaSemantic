@@ -1,6 +1,7 @@
 package com.github.mercurievv.scalasemantic.mcp
 
 import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
+
 import java.nio.file.Files
 
 /** ADR-0004: when the launch directory is not a Scala project the server stays connectable and

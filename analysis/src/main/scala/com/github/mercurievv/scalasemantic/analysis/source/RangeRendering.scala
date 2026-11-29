@@ -7,8 +7,8 @@ import com.github.mercurievv.scalasemantic.model.InputTypes.SourceFormat
 import com.github.mercurievv.scalasemantic.model.InputTypes.SourceRange
 import com.github.mercurievv.scalasemantic.model.RenderedFile
 import com.github.mercurievv.scalasemantic.model.RenderedRange
-import com.github.mercurievv.scalasemantic.model.SourceAnnotation
 import com.github.mercurievv.scalasemantic.model.RenderedView
+import com.github.mercurievv.scalasemantic.model.SourceAnnotation
 import com.github.mercurievv.scalasemantic.model.ViewOptions
 
 import java.nio.charset.StandardCharsets

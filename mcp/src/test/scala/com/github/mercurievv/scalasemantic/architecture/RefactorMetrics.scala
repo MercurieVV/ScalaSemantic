@@ -4,10 +4,14 @@ import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.analysis.source.SourceText
 import com.github.mercurievv.scalasemantic.model.InputTypes.PositiveInt
-import com.github.mercurievv.scalasemantic.model.{StructureResult, SymbolStructure}
+import com.github.mercurievv.scalasemantic.model.StructureResult
+import com.github.mercurievv.scalasemantic.model.SymbolStructure
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
+
 import java.nio.charset.StandardCharsets
-import java.nio.file.{Files, Path, Paths}
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
 import scala.jdk.CollectionConverters.*
 import scala.meta.internal.semanticdb.SymbolInformation
 import scala.util.Using

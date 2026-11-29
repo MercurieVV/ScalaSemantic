@@ -5,6 +5,7 @@ import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.model.InputTypes.*
 import com.github.mercurievv.scalasemantic.wire.api
 import com.github.mercurievv.scalasemantic.wire.api.*
+
 import ToolResults.{toolDef, loc, toolFailure}
 
 /** The call-graph tools: whether one method reaches another, a method's callers/callees and where a

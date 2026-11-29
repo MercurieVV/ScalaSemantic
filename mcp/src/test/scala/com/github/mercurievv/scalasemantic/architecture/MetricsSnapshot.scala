@@ -3,8 +3,10 @@ package com.github.mercurievv.scalasemantic.architecture
 import io.circe.Codec
 import io.circe.parser.decode
 import io.circe.syntax.*
+
 import java.nio.charset.StandardCharsets
-import java.nio.file.{Files, Path}
+import java.nio.file.Files
+import java.nio.file.Path
 
 /** One point-in-time reading of every architecture metric the modularity refactor ratchets. */
 final case class MetricsSnapshot(

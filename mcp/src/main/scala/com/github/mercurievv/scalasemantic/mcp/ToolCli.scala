@@ -1,9 +1,9 @@
 package com.github.mercurievv.scalasemantic.mcp
 
-import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
-import com.github.mercurievv.scalasemantic.analysis.ProjectIndex
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
+import com.github.mercurievv.scalasemantic.analysis.ProjectIndex
 import com.github.mercurievv.scalasemantic.mcp.protocol.JsonText
+import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
 import io.circe.Json
 import io.circe.JsonObject
 import io.circe.parser

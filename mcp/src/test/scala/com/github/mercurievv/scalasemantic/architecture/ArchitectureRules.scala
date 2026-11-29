@@ -2,7 +2,9 @@ package com.github.mercurievv.scalasemantic.architecture
 
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
-import java.nio.file.{Files, Path, Paths}
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
 import scala.meta.internal.semanticdb.TextDocument
 
 /** The intended module dependency rules, and the exemptions the metrics honour. */

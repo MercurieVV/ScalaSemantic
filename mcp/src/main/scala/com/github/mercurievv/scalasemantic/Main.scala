@@ -1,10 +1,9 @@
 package com.github.mercurievv.scalasemantic
 
 import com.github.mercurievv.scalasemantic.mcp.Logging
-import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.mcp.protocol.JsonText
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
-
 import io.circe.parser
 
 import java.nio.file.Path

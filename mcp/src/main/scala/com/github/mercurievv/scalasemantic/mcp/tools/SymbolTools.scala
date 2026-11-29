@@ -1,6 +1,7 @@
 package com.github.mercurievv.scalasemantic.mcp
 package tools
 
+import cats.syntax.all.*
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.analysis.source.*
 import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolResolution
@@ -9,7 +10,7 @@ import com.github.mercurievv.scalasemantic.model.InputTypes.*
 import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs.given
 import com.github.mercurievv.scalasemantic.wire.api
 import com.github.mercurievv.scalasemantic.wire.api.*
-import cats.syntax.all.*
+
 import ToolResults.{toolDef, noSourceError, toolFailure}
 
 /** The symbol-lookup tools: resolve a name, its usages, signature, hierarchy, overloads, members,

@@ -1,8 +1,8 @@
 package com.github.mercurievv.scalasemantic.mcp
 
-import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
+import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import io.circe.Json
 

@@ -1,8 +1,8 @@
 package com.github.mercurievv.scalasemantic.analysis.source
 
 import com.github.mercurievv.scalasemantic.model.InputTypes.SourceFormat
-import com.github.mercurievv.scalasemantic.model.SourceAnnotation
 import com.github.mercurievv.scalasemantic.model.RenderedView
+import com.github.mercurievv.scalasemantic.model.SourceAnnotation
 
 /** Shared rendering for any tool that returns a WHOLE source file enriched with positioned
   * [[SourceAnnotation]]s. Tools differ only in how they COMPUTE the annotations; the

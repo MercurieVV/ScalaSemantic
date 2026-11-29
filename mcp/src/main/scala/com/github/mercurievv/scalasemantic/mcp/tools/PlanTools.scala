@@ -6,6 +6,7 @@ import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.model.InputTypes.*
 import com.github.mercurievv.scalasemantic.wire.api
 import com.github.mercurievv.scalasemantic.wire.api.*
+
 import ToolResults.toolFailure
 
 /** The read-only edit-plan tools: the edits to rename, move or extract code, for the caller to

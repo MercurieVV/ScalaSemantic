@@ -1,10 +1,10 @@
 package com.github.mercurievv.scalasemantic.mcp
 
-import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
-import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
+import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs.given

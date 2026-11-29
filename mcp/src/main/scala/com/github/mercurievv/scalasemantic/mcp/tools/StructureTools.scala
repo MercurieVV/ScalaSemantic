@@ -1,10 +1,11 @@
 package com.github.mercurievv.scalasemantic.mcp
 package tools
 
+import cats.syntax.all.*
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
+import com.github.mercurievv.scalasemantic.analysis.source.*
 import com.github.mercurievv.scalasemantic.analysis.structure.ContractClauses
 import com.github.mercurievv.scalasemantic.analysis.structure.LiteralTokens
-import com.github.mercurievv.scalasemantic.analysis.source.*
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.model.ContractResult
 import com.github.mercurievv.scalasemantic.model.FileContracts
@@ -12,7 +13,7 @@ import com.github.mercurievv.scalasemantic.model.InputTypes.*
 import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs.given
 import com.github.mercurievv.scalasemantic.wire.api
 import com.github.mercurievv.scalasemantic.wire.api.*
-import cats.syntax.all.*
+
 import ToolResults.{toolDef, noSourceError, toolFailure}
 
 /** The structure tools: module/symbol dependency metrics and cycles, code duplication, and the

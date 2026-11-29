@@ -1,7 +1,7 @@
 package com.github.mercurievv.scalasemantic.mcp
 
-import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 
 /** `McpServer.callOnce`: the one-shot entry a shell hook uses to run a single tool without an MCP
   * session. PC-free — `find_symbol` needs no classpath, so this suite never depends on a

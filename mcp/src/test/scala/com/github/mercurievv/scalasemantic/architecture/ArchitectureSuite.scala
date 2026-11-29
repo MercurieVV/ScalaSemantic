@@ -4,10 +4,12 @@ import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
-import java.nio.file.{Files, Paths}
+import java.nio.file.Files
+import java.nio.file.Paths
 import scala.jdk.CollectionConverters.*
+import scala.meta.internal.semanticdb.SymbolInformation
+import scala.meta.internal.semanticdb.TextDocument
 import scala.util.Using
-import scala.meta.internal.semanticdb.{SymbolInformation, TextDocument}
 
 /** Dogfood ratchet: no architecture metric may get worse than
   * `reports/refactor-metrics/ratchet.json`. A change that improves a metric regenerates the ratchet

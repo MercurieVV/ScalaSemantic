@@ -6,6 +6,7 @@ import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.model.InputTypes.*
 import com.github.mercurievv.scalasemantic.wire.api
 import com.github.mercurievv.scalasemantic.wire.api.*
+
 import ToolResults.{toolDef, toolFailure}
 
 /** The implicit-resolution tools: which givens/implicits apply at a call, and the chain behind one

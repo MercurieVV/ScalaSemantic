@@ -9,6 +9,7 @@ import com.github.mercurievv.scalasemantic.model.InputTypes.*
 import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs.given
 import com.github.mercurievv.scalasemantic.wire.api
 import com.github.mercurievv.scalasemantic.wire.api.*
+
 import ToolResults.{toolDef, noSourceError, toolFailure}
 
 /** The source-reading tools: a file's outline, its enriched text, a definition's source, the code

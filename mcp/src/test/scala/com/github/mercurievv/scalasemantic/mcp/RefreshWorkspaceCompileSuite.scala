@@ -1,8 +1,8 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
 import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.mcp.workspace.WorkspaceTools
-import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
 
 import java.nio.file.Files
 import java.nio.file.Path
