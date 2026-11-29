@@ -254,3 +254,9 @@ Aggregate: J1–J5 median ≥ 4 on every sampled file after Phase 3; no file sco
 Exact service/package names and file split boundaries; whether `Analyzer` survives as a facade; fs2 vs
 plain `IO` loop details; MapRef vs Ref[Map]; harness implementation; PR granularity within a phase;
 the 10 J6 questions and their answer key.
+
+## Gate changes approved by user 2026-11-29
+- Text counters (null/throw/try/J./mutable refs) count code only; comments are blanked first. Baseline re-set.
+- M6c abstractness ignores objects (including companions): a helper object no longer counts as a concrete type. Baseline re-set.
+- New ArchitectureSuite tests: no forbidden module edges (compositionRoots = Main); mcp references core/pc/launcher symbols only from Main.scala (SemanticDB occurrence scan, nested types included); no main file over 600 lines; at most 1 clone group, none across modules.
+- Rejected: the "no io.circe in analysis" rule.

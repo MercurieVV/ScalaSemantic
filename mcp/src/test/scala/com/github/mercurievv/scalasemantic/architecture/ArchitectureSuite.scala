@@ -24,6 +24,26 @@ class ArchitectureSuite extends munit.FunSuite:
   test("no metric worse than ratchet"):
     assertEquals(RefactorMetrics.ratchetViolations(current, ratchet), Nil)
 
+  test("no forbidden module edges"):
+    assertEquals(current.forbiddenEdges, Nil)
+    assertEquals(current.forbiddenEdgeRefs, 0)
+
+  test("mcp reaches core/pc/launcher symbols only from Main (SemanticDB occurrences)"):
+    assertEquals(RefactorMetrics.mcpBoundaryLeaks(Paths.get(".")), Nil)
+    // the detector itself works: Main.scala (the composition root) does reference core
+    assert(RefactorMetrics.mcpBoundaryLeaks(Paths.get("."), includeMain = true).nonEmpty)
+
+  test("no main file over 600 lines"):
+    assert(current.maxFileLines <= 600, s"maxFileLines = ${current.maxFileLines}")
+
+  test("clones: at most one group, none across modules"):
+    assert(current.cloneGroups <= 1, s"cloneGroups = ${current.cloneGroups}")
+    assertEquals(current.crossModuleClones, 0)
+
+  test("text counters ignore comments"):
+    val src = Vector("/** null in scaladoc */", "// null here", "val x = null", "val s = \"null\"")
+    assertEquals(RefactorMetrics.nullsInCode(src), 2)
+
   test("ratchetViolations flags only worsening"):
     val b = ratchet
     assertEquals(RefactorMetrics.ratchetViolations(b, b), Nil)

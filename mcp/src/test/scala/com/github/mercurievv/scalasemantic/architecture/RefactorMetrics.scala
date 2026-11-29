@@ -2,6 +2,7 @@ package com.github.mercurievv.scalasemantic.architecture
 
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
+import com.github.mercurievv.scalasemantic.analysis.source.SourceText
 import com.github.mercurievv.scalasemantic.model.InputTypes.PositiveInt
 import com.github.mercurievv.scalasemantic.model.{StructureResult, SymbolStructure}
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
@@ -27,6 +28,51 @@ object RefactorMetrics:
 
   private def count(r: scala.util.matching.Regex, lines: Seq[String]): Int =
     lines.iterator.map(l => r.findAllIn(l).size).sum
+
+  /** Lines of one file with comments blanked: the text counters (`null`, `throw`, `try`, `J.`,
+    * mutable refs) count code only, so prose in scaladoc can't trip them (approved by user
+    * 2026-11-29).
+    */
+  private def code(lines: Vector[String]): IndexedSeq[String] = SourceText.stripComments(lines)
+
+  /** `null` occurrences in code (comments excluded); exposed for the suite's counter test. */
+  private[architecture] def nullsInCode(lines: Vector[String]): Int = count(Null, code(lines))
+
+  private def isObject(info: SymbolInformation): Boolean =
+    info.kind == SymbolInformation.Kind.OBJECT || info.kind == SymbolInformation.Kind.PACKAGE_OBJECT
+
+  /** Modules whose symbols `mcp` may reach only from the composition root (Main.scala). */
+  private val RootOnlyModules: Set[String] = Set("core", "pc", "launcher")
+
+  /** References in `mcp/src/main` (outside Main.scala) to symbols defined in core, pc or launcher,
+    * from SemanticDB occurrences, so nested types (e.g. `SemanticIndex.Coverage`) that the
+    * structure graph misses are caught too. Each entry is `uri:line symbol`.
+    */
+  def mcpBoundaryLeaks(root: Path, includeMain: Boolean = false): List[String] =
+    import scala.meta.internal.semanticdb.SymbolOccurrence.Role
+    val docs = SemanticIndex
+      .fromProject(root.toString)
+      .documents
+      .filter(d => isMainDoc(d) && hasSource(root)(d))
+    val definedIn: Map[String, String] = docs.iterator.flatMap { d =>
+      val m = d.uri.takeWhile(_ != '/')
+      d.occurrences.iterator
+        .filter(o =>
+          o.role == Role.DEFINITION && !o.symbol.startsWith("local")
+        ) // locals are per-document
+        .map(_.symbol -> m)
+    }.toMap
+    docs.iterator
+      .filter(d =>
+        d.uri.startsWith("mcp/src/main/") && (includeMain || !d.uri.endsWith("/Main.scala"))
+      )
+      .flatMap { d =>
+        d.occurrences.iterator
+          .filter(o => o.role == Role.REFERENCE && definedIn.get(o.symbol).exists(RootOnlyModules))
+          .map(o => s"${d.uri}:${o.range.fold(0)(_.startLine + 1)} ${o.symbol}")
+      }
+      .toList
+      .distinct
 
   /** Main-source files of the scanned roots, as (module, lines). */
   private def mainFiles(root: Path): List[(String, Vector[String])] =
@@ -103,7 +149,9 @@ object RefactorMetrics:
     }.toMap
 
     val distance = productModules.flatMap { m =>
-      val types = syms.filter(_.module == m)
+      // objects (incl. companions) are not types for abstractness: a companion holding helpers
+      // would otherwise read as a new concrete type (approved by user 2026-11-29)
+      val types = syms.filter(s => s.module == m && !index.info(s.symbol).exists(isObject))
       st.modules.find(_.module == m).filter(_ => types.nonEmpty).map { ms =>
         val a = types.count(t => index.info(t.symbol).exists(isAbstract)).toDouble / types.size
         m -> math.abs(a + ms.instability - 1.0)
@@ -117,7 +165,7 @@ object RefactorMetrics:
       .map(_.symbol)
 
     val files = mainFiles(root)
-    val lines = files.flatMap(_._2)
+    val lines = files.flatMap((_, ls) => code(ls))
 
     val dupGroups =
       val minSize = PositiveInt.from(40, "minSize").fold(sys.error, identity)

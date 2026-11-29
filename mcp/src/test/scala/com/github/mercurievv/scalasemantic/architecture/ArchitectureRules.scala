@@ -27,10 +27,14 @@ object ArchitectureRules:
     "launcher" -> Set.empty
   )
 
-  /** Symbol prefixes of composition roots, exempt from forbidden-edge accounting (empty until Phase
-    * 1).
+  /** Symbol prefixes of composition roots, exempt from forbidden-edge accounting: `Main` (the
+    * top-level `@main` and its generated class) may wire core/pc/launcher into mcp.
     */
-  val compositionRoots: Set[String] = Set.empty
+  val compositionRoots: Set[String] =
+    Set(
+      "com/github/mercurievv/scalasemantic/Main$package.",
+      "com/github/mercurievv/scalasemantic/main#"
+    )
 
   /** Symbol fragments whose high fan-out is their purpose (codec registries): exempt from Ce/hub
     * gates.
