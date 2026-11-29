@@ -105,7 +105,7 @@ object McpServer:
     * where their classpath came from).
     */
   private def stateOf(root: Path, pc: Option[(PcBackendPool, String)]): McpState =
-    val ctx = ProjectIndex.load(root.toString, pc.map(p => (uri: String) => p._1.backendFor(uri)))
+    val ctx = ProjectIndex.load(root.toString, pc.map(_._1))
     val az = Analyzer(ctx)
     val cov = ProjectIndex.coverage(root, ctx)
     McpState(
@@ -404,7 +404,7 @@ object McpServer:
       .map(_.tools)
       .getOrElse(
         toolsFor(
-          Analyzer(ProjectIndex.load(root, pcBackends.map(_.backendFor))),
+          Analyzer(ProjectIndex.load(root, pcBackends)),
           rootPath
         )
       )

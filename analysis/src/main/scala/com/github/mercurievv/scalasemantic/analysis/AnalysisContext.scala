@@ -73,12 +73,12 @@ final class AnalysisContext(
   */
 object ProjectIndex:
 
-  /** A context over the index under `root`, routing documents to `pcSelector`'s PC backends. */
+  /** A context over the index under `root`, routing each document to `pool`'s PC backend for it. */
   def load(
       root: String,
-      pcSelector: Option[String => Option[PresentationCompilerBackend]] = None
+      pool: Option[PcBackendPool] = None
   ): AnalysisContext =
-    AnalysisContext(SemanticIndex.fromProject(root), pcSelector = pcSelector)
+    AnalysisContext(SemanticIndex.fromProject(root), pcSelector = pool.map(p => p.backendFor))
 
   /** A context over exactly the `*.semanticdb` files under `dirs` (no project-layout discovery),
     * e.g. an index directory handed to the tool CLI.
