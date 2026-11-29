@@ -2,7 +2,7 @@
   "note": "4 god files + next 8 by afferent coupling (structure, sort=afferent, main sources only, Task-1 baseline). Type-level Ca mapped to defining file; Tool/McpToolsSupport live in god files, test-only types skipped.",
   "files": [
     {
-      "path": "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/McpTools.scala",
+      "path": "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/tools/SymbolTools.scala",
       "module": "mcp"
     },
     {
@@ -10,15 +10,15 @@
       "module": "analysis"
     },
     {
-      "path": "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/Mcp.scala",
+      "path": "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/protocol/McpServer.scala",
       "module": "mcp"
     },
     {
-      "path": "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/AnalyzerHelpers.scala",
+      "path": "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/symbols/SymbolQueries.scala",
       "module": "analysis"
     },
     {
-      "path": "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/J.scala",
+      "path": "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/protocol/JsonRpc.scala",
       "module": "mcp"
     },
     {
@@ -92,5 +92,11 @@
       "name": "launcher",
       "deps": []
     }
-  ]
+  ],
+  "phase1Successors": {
+    "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/McpTools.scala": "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/tools/SymbolTools.scala",
+    "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/Mcp.scala": "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/protocol/McpServer.scala",
+    "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/AnalyzerHelpers.scala": "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/symbols/SymbolQueries.scala",
+    "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/J.scala": "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/protocol/JsonRpc.scala"
+  }
 }

@@ -1,0 +1,39 @@
+{
+  "maxFileLines" : 563,
+  "filesOver400" : 5,
+  "forbiddenEdgeRefs" : 0,
+  "forbiddenEdges" : [
+  ],
+  "moduleCycles" : 0,
+  "maxMainScc" : 1,
+  "maxLayer" : 11,
+  "maxEfferent" : 21,
+  "maxHub" : 99,
+  "cohesion" : {
+    "domain" : 1.0,
+    "mcp" : 1.0,
+    "wire" : 1.0,
+    "analysis" : 1.0,
+    "pc" : 1.0,
+    "core" : 1.0,
+    "launcher" : 1.0
+  },
+  "mainSequenceDistance" : {
+    "domain" : 0.9777777777777777,
+    "mcp" : 0.0,
+    "wire" : 0.4261744966442953,
+    "analysis" : 0.25,
+    "pc" : 0.5,
+    "core" : 1.0,
+    "launcher" : 0.8181818181818181
+  },
+  "customInTop10Centrality" : [
+  ],
+  "jUses" : 0,
+  "cloneGroups" : 1,
+  "crossModuleClones" : 0,
+  "mutableGlobals" : 7,
+  "throws" : 4,
+  "nulls" : 20,
+  "tries" : 21
+}
