@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
@@ -55,23 +56,23 @@ class McpFreshnessSuite extends munit.FunSuite:
 
   /** Run `body` with the server's global state isolated and restored afterwards. */
   private def withServerState[A](root: Path)(body: AtomicInteger => A): A =
-    val savedState = Mcp.state.get()
-    val savedFactory = Mcp.stateFactory.get()
+    val savedState = ServerState.state.get()
+    val savedFactory = McpServer.stateFactory.get()
     val builds = AtomicInteger(0)
     try
-      Mcp.stateCache.remove(root)
-      Mcp.stateFactory.set { r =>
+      ServerState.stateCache.remove(root)
+      McpServer.stateFactory.set { r =>
         val _ = builds.incrementAndGet()
         savedFactory(r)
       }
-      val initial = Mcp.stateFactory.get()(root)
-      Mcp.activateState(initial)
-      val _ = Mcp.stateCache.put(root, initial)
+      val initial = McpServer.stateFactory.get()(root)
+      ServerState.activateState(initial)
+      val _ = ServerState.stateCache.put(root, initial)
       body(builds)
     finally
-      Mcp.stateCache.remove(root)
-      Mcp.stateFactory.set(savedFactory)
-      Mcp.state.set(savedState)
+      ServerState.stateCache.remove(root)
+      McpServer.stateFactory.set(savedFactory)
+      ServerState.state.set(savedState)
 
   /** A tool that fails the way `scala.util.Try` never caught: fatally. */
   private val boom = Tool(
@@ -88,7 +89,7 @@ class McpFreshnessSuite extends munit.FunSuite:
       "method" -> "tools/call",
       "params" -> TestJson.obj("name" -> name, "arguments" -> args)
     )
-    val resp = Mcp.handle(req, Nil).getOrElse(fail("no response"))
+    val resp = McpServer.handle(req, Nil).getOrElse(fail("no response"))
     TestJson.read(resp("result")("content")(0)("text").str)
 
   test("a recompile is picked up without any set_workspace_root or refresh_workspace call") {
@@ -240,55 +241,55 @@ class McpFreshnessSuite extends munit.FunSuite:
   // StackOverflowError is fatal, so `scala.util.Try` never caught it: a deep graph walk killed the
   // whole server rather than the request.
   test("a fatal throwable from a tool becomes an isError response, not a dead server") {
-    val savedState = Mcp.state.get()
+    val savedState = ServerState.state.get()
     try
-      Mcp.state.set(None)
+      ServerState.state.set(None)
       val req = TestJson.obj(
         "jsonrpc" -> "2.0",
         "id" -> 7,
         "method" -> "tools/call",
         "params" -> TestJson.obj("name" -> "boom", "arguments" -> TestJson.obj())
       )
-      val resp = Mcp.handle(req, List(boom)).getOrElse(fail("no response"))
+      val resp = McpServer.handle(req, List(boom)).getOrElse(fail("no response"))
       assertEquals(resp("result")("isError").bool, true)
       assert(
         resp("result")("content")(0)("text").str.contains("simulated deep recursion"),
         resp.noSpaces
       )
-    finally Mcp.state.set(savedState)
+    finally ServerState.state.set(savedState)
   }
 
   test("a request stream survives a fatal tool failure and keeps answering") {
-    val savedState = Mcp.state.get()
+    val savedState = ServerState.state.get()
     try
-      Mcp.state.set(None)
+      ServerState.state.set(None)
       val in = Iterator(
         """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"boom","arguments":{}}}""",
         """{"jsonrpc":"2.0","id":2,"method":"ping","params":{}}"""
       )
-      val out = Mcp.process(in, List(boom)).toList
+      val out = McpServer.process(in, List(boom)).toList
       assertEquals(out.size, 2, "the loop must keep running after the fatal call")
       assertEquals(TestJson.read(out(1))("id").num, 2.0)
-    finally Mcp.state.set(savedState)
+    finally ServerState.state.set(savedState)
   }
 
   // A surviving loop is not enough: a request that carries an `id` and gets no reply leaves the
   // client blocked forever, which it reports as a closed or dead transport — the symptom of #292
   // finding 3. The failure has to come back as an answer.
   test("a request whose dispatch throws is still answered, with its own id") {
-    val savedState = Mcp.state.get()
-    val savedFactory = Mcp.stateFactory.get()
+    val savedState = ServerState.state.get()
+    val savedFactory = McpServer.stateFactory.get()
     val root = Files.createTempDirectory("mcp-dispatch-boom").nn
     try
       writeSemanticdb(root, "Alpha.scala", doc("Alpha.scala", "Alpha", "demo/Alpha#"))
       val initial = savedFactory(root)
-      Mcp.activateState(initial)
-      val _ = Mcp.stateCache.put(root, initial)
+      ServerState.activateState(initial)
+      val _ = ServerState.stateCache.put(root, initial)
       // Move the fingerprint so the next request rebuilds, then make that rebuild fail fatally.
       // This is the OOM-on-a-large-index path: it happens inside `ensureFresh`, before any tool
       // runs, so `runToolGuarded` never sees it.
       writeSemanticdb(root, "Beta.scala", doc("Beta.scala", "Beta", "demo/Beta#"))
-      Mcp.stateFactory.set(_ =>
+      McpServer.stateFactory.set(_ =>
         throw new OutOfMemoryError("simulated index rebuild") // scalafix:ok DisableSyntax.throw
       )
       val in = Iterator(
@@ -296,31 +297,42 @@ class McpFreshnessSuite extends munit.FunSuite:
         """{"jsonrpc":"2.0","method":"notifications/initialized","params":{}}""",
         """not json at all"""
       )
-      val out = Mcp.process(in, Nil).toList.map(TestJson.read(_))
+      val out = McpServer.process(in, Nil).toList.map(TestJson.read(_))
       assertEquals(out.size, 1, "only the request with an id is answerable")
       assertEquals(out.head("id").num, 11.0)
       assertEquals(out.head("error")("code").num, -32603.0)
       assert(out.head("error")("message").str.contains("OutOfMemoryError"), out.head.noSpaces)
     finally
-      Mcp.stateCache.remove(root)
-      Mcp.stateFactory.set(savedFactory)
-      Mcp.state.set(savedState)
+      ServerState.stateCache.remove(root)
+      McpServer.stateFactory.set(savedFactory)
+      ServerState.state.set(savedState)
   }
 
   test("requestId echoes a usable id and refuses one that is absent or null") {
-    assertEquals(Mcp.requestId(TestJson.obj("id" -> 4)).map(_.num), Some(4.0))
-    assertEquals(Mcp.requestId(TestJson.obj("id" -> "abc")).map(_.str), Some("abc"))
-    assertEquals(Mcp.requestId(TestJson.obj("method" -> "ping")), None, "a notification has no id")
-    assertEquals(Mcp.requestId(TestJson.obj("id" -> Json.Null)), None, "null is not an id")
-    assertEquals(Mcp.requestId(TestJson.str("not an object")), None, "never throws on a non-object")
+    assertEquals(McpServer.requestId(TestJson.obj("id" -> 4)).map(_.num), Some(4.0))
+    assertEquals(McpServer.requestId(TestJson.obj("id" -> "abc")).map(_.str), Some("abc"))
+    assertEquals(
+      McpServer.requestId(TestJson.obj("method" -> "ping")),
+      None,
+      "a notification has no id"
+    )
+    assertEquals(McpServer.requestId(TestJson.obj("id" -> Json.Null)), None, "null is not an id")
+    assertEquals(
+      McpServer.requestId(TestJson.str("not an object")),
+      None,
+      "never throws on a non-object"
+    )
   }
 
   test(
-    "Mcp loads, fingerprints and measures the index through analysis, never core's SemanticIndex"
+    "server state loads, fingerprints and measures the index through analysis, never core's SemanticIndex"
   ):
     val st = Analyzer(AnalysisContext(SemanticIndex.fromProject("."))).structure.structure()
     val viaCore = st.dependencies.filter(d =>
-      d.from == "com/github/mercurievv/scalasemantic/mcp/Mcp." &&
+      Set(
+        "com/github/mercurievv/scalasemantic/mcp/ServerState.",
+        "com/github/mercurievv/scalasemantic/mcp/protocol/McpServer."
+      )(d.from) &&
         d.to == "com/github/mercurievv/scalasemantic/semanticdb/SemanticIndex."
     )
     assertEquals(viaCore.map(_.weight), Nil)

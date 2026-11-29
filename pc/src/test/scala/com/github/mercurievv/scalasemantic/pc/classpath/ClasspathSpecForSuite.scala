@@ -1,4 +1,4 @@
-package com.github.mercurievv.scalasemantic.mcp
+package com.github.mercurievv.scalasemantic.pc.classpath
 
 import java.nio.file.Paths
 
@@ -12,19 +12,31 @@ class ClasspathSpecForSuite extends munit.FunSuite:
   private val spec = Some("/work/app/.scala-semantic/classpath-mill.json")
 
   test("the startup root keeps its explicit classpath spec"):
-    assertEquals(Mcp.classpathSpecFor(start, spec, start), spec)
+    assertEquals(ClasspathResolver.classpathSpecFor(start, spec, start), spec)
 
   test("a non-normalized spelling of the startup root still counts as the startup root"):
-    assertEquals(Mcp.classpathSpecFor(start, spec, Paths.get("/work/app/./sub/..").nn), spec)
+    assertEquals(
+      ClasspathResolver.classpathSpecFor(start, spec, Paths.get("/work/app/./sub/..").nn),
+      spec
+    )
 
   test("another root drops the explicit spec, so it discovers its own metadata"):
-    assertEquals(Mcp.classpathSpecFor(start, spec, Paths.get("/work/other-lib").nn), None)
+    assertEquals(
+      ClasspathResolver.classpathSpecFor(start, spec, Paths.get("/work/other-lib").nn),
+      None
+    )
 
   test("a sibling whose path merely starts with the startup root is another root"):
-    assertEquals(Mcp.classpathSpecFor(start, spec, Paths.get("/work/app-two").nn), None)
+    assertEquals(
+      ClasspathResolver.classpathSpecFor(start, spec, Paths.get("/work/app-two").nn),
+      None
+    )
 
   test("a nested subproject is another root too"):
-    assertEquals(Mcp.classpathSpecFor(start, spec, Paths.get("/work/app/modules/core").nn), None)
+    assertEquals(
+      ClasspathResolver.classpathSpecFor(start, spec, Paths.get("/work/app/modules/core").nn),
+      None
+    )
 
   test("no explicit spec means discovery everywhere"):
-    assertEquals(Mcp.classpathSpecFor(start, None, start), None)
+    assertEquals(ClasspathResolver.classpathSpecFor(start, None, start), None)

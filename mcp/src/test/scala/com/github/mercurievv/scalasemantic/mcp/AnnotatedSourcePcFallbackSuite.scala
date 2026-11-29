@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.analysis.source.Digests
@@ -57,7 +58,7 @@ class AnnotatedSourcePcFallbackSuite extends munit.FunSuite:
     java.nio.file.Files.writeString(root.resolve(uri), source)
     val md5 = Digests.md5Hex(source.getBytes(java.nio.charset.StandardCharsets.UTF_8).nn)
     val docs = Vector(s.TextDocument(uri = uri, md5 = md5))
-    val tools = Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex(docs))), root)
+    val tools = McpServer.toolsFor(Analyzer(AnalysisContext(SemanticIndex(docs))), root)
     val res = tools
       .find(_.name == "annotated_source")
       .getOrElse(fail("no annotated_source"))

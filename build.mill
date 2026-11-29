@@ -242,7 +242,10 @@ object pc extends Common with SonatypeCentralPublishModule {
   override def useWartremover = false // Java interop — build.sbt `.disablePlugins(WartRemover)`
   def mvnDeps = Seq(
     mvn"org.scala-lang::scala3-presentation-compiler:${V.presentationCompiler}",
-    mvn"org.slf4j:slf4j-nop:${V.slf4jNop}"
+    mvn"org.slf4j:slf4j-nop:${V.slf4jNop}",
+    // ClasspathResolver reads `.scala-semantic/*.json` build metadata
+    mvn"io.circe::circe-core:${V.circe}",
+    mvn"io.circe::circe-parser:${V.circe}"
   )
   // cats-effect is test-scoped only: HoleContextSuite boots a compiler on the test runtime classpath
   // (PresentationCompilerBackend.runtimeClasspath) and its buffer under test imports cats.effect.IO.
@@ -371,8 +374,8 @@ object mcp extends Common with SonatypeCentralPublishModule with BuildInfo {
   // whole-project index for it — mirrors why analysis.test is a dep for the `fixtures` package.
   object test extends CommonTests {
     def moduleDeps = super.moduleDeps ++ Seq(analysis.test, docExamples)
-    // `Mcp` is a singleton holding global mutable state (`Mcp.state`, `stateFactory`, `stateCache`),
-    // and `Mcp.activeTools` prefers that state over the tools a test passes to `Mcp.handle`.
+    // `ServerState` is a singleton holding global mutable state (`state`, `stateFactory`,
+    // `stateCache`), and `McpServer.handle` prefers that state's tools over the ones a test passes.
     // McpFreshnessSuite activates/replaces it for the duration of a test, so any suite running
     // concurrently in the same JVM (McpSuite, McpPcSuite, ...) can see the wrong tools and fail
     // nondeterministically (seen in CI: "key not found: signature"). Run this module's test
@@ -722,7 +725,7 @@ def sentinelLeakExclusions: Seq[String] = Seq(
   "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/source/SourceSentinel.scala",
   // Tool descriptions and guard-hook copy that tell an agent what a sentinel block looks like:
   // deliberate mentions in string literals, not annotated source that escaped stripping.
-  "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/Mcp.scala",
+  "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/protocol/Instructions.scala",
   "launcher/src/main/scala/com/github/mercurievv/scalasemantic/LauncherGuardHook.scala",
   "mcp/src/test/resources/docs-golden/annotated_source_enrich_sentinel.scala",
   "mcp/src/test/scala/com/github/mercurievv/scalasemantic/mcp/AnnotatedSourceWriteSuite.scala"

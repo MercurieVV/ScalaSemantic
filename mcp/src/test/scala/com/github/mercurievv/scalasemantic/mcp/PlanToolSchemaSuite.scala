@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
@@ -11,13 +12,13 @@ import java.nio.file.Path
 import java.nio.file.Paths
 
 /** The edit-plan tools' `outputSchema` (types in `PlanToolResults`) against their real answers,
-  * from this suite's own tool instances (never `Mcp.handle`).
+  * from this suite's own tool instances (never `McpServer.handle`).
   */
 class PlanToolSchemaSuite extends munit.FunSuite:
 
   private val root: Path = Paths.get(".")
   private val az = Analyzer(AnalysisContext(SemanticIndex.fromProject(".")))
-  private val tools: List[Tool] = Mcp.toolsFor(az, root)
+  private val tools: List[Tool] = McpServer.toolsFor(az, root)
   private val Parts =
     SemSym.mainFile("ToolResultParts.scala")
   private val Sym = SemSym.typeOf[NotFoundResult]
@@ -81,7 +82,7 @@ class PlanToolSchemaSuite extends munit.FunSuite:
       "method" -> "tools/call",
       "params" -> TestJson.obj("name" -> name, "arguments" -> args)
     )
-    Mcp.handle(req, tools).getOrElse(fail("no response"))
+    McpServer.handle(req, tools).getOrElse(fail("no response"))
 
   private def errorText(name: String, args: Json): String =
     val r = response(name, args)

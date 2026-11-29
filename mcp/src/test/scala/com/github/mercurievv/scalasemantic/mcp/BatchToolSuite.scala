@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
@@ -13,13 +14,13 @@ import java.nio.file.Path
 import java.nio.file.Paths
 
 /** `batch`: several calls in one round trip, later calls fed from earlier results. Runs against
-  * this suite's own tool instances (never `Mcp.handle`, which reads process-global state).
+  * this suite's own tool instances (never `McpServer.handle`, which reads process-global state).
   */
 class BatchToolSuite extends ScalaCheckSuite:
 
   private val root: Path = Paths.get(".")
   private val tools: List[Tool] =
-    Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
+    McpServer.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
   private val batch: Tool = tools.find(_.name == "batch").getOrElse(fail("no batch tool"))
 
   private def call(tool: String, args: (String, TestJson.V)*): Json =

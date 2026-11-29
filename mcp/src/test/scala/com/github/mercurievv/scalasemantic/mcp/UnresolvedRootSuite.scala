@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import java.nio.file.Files
 
 /** ADR-0004: when the launch directory is not a Scala project the server stays connectable and
@@ -12,7 +13,7 @@ class UnresolvedRootSuite extends munit.FunSuite:
     val scratch = Files.createTempDirectory("unresolved-root")
     try
       val message = "could not detect a Scala project root at or above '/tmp/x'"
-      val tools = Mcp.unresolvedRootTools(scratch, message)
+      val tools = McpServer.unresolvedRootTools(scratch, message)
       assert(tools.nonEmpty, "expected the full tool list even with an unresolved root")
       val names = tools.map(_.name).toSet
       assert(names.contains("find_symbol"), s"tool list looks wrong: $names")

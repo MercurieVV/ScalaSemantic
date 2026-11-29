@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
@@ -34,7 +35,7 @@ class TokenMetricsSuite extends munit.FunSuite:
 
   private def call(name: String, args: Json): String =
     val response =
-      Mcp
+      McpServer
         .handle(req("tools/call", TestJson.obj("name" -> name, "arguments" -> args)), tools)
         .getOrElse(fail(s"no response for $name"))
     response("result")("content")(0)("text").str

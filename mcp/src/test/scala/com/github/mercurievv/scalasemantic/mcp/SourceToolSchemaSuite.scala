@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
@@ -13,13 +14,13 @@ import java.nio.file.Paths
 
 /** The position/source tools build their JSON with shared helpers; their `outputSchema` comes from
   * the types in `SourceToolResults`. These tests run the real tools (this suite's own instances,
-  * never `Mcp.handle`) and check every answer against the declared schema.
+  * never `McpServer.handle`) and check every answer against the declared schema.
   */
 class SourceToolSchemaSuite extends munit.FunSuite:
 
   private val root: Path = Paths.get(".")
   private val tools: List[Tool] =
-    Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
+    McpServer.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
   private val Parts =
     SemSym.mainFile("ToolResultParts.scala")
   private val NotFoundSym = SemSym.typeOf[NotFoundResult]
@@ -110,7 +111,7 @@ class SourceToolSchemaSuite extends munit.FunSuite:
       "method" -> "tools/call",
       "params" -> TestJson.obj("name" -> name, "arguments" -> args)
     )
-    Mcp.handle(req, tools).getOrElse(fail("no response"))
+    McpServer.handle(req, tools).getOrElse(fail("no response"))
 
   test("a typed tool's Left(ToolFailure) is an isError result carrying the plain message"):
     val failing = TypedTool.of[SourceRangesArgs, SourceRangesResult]("failing", "always fails")(_ =>
@@ -144,7 +145,7 @@ class SourceToolSchemaSuite extends munit.FunSuite:
     val tmp = Files.createTempDirectory("empty-index").nn
     try
       val empty =
-        Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject(tmp.toString))), tmp)
+        McpServer.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject(tmp.toString))), tmp)
       List(
         "document_outline" -> TestJson.obj("uri" -> "Missing.scala"),
         "annotated_source" -> TestJson.obj("uri" -> "Missing.scala"),

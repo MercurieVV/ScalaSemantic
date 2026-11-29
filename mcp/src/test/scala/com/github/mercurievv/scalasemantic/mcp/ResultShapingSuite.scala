@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
@@ -96,15 +97,15 @@ class ResultShapingSuite extends ScalaCheckSuite:
 
   private val root: Path = Paths.get(".")
   private val tools: List[Tool] =
-    Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
+    McpServer.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
   private val Members = SemSym.typeOf[FindUsagesResult]
 
   // Straight to the function `tools/call` uses, with this suite's own tool instances: going through
-  // `Mcp.handle` would consult the process-global `Mcp` state (`activeTools`), which other suites
+  // `McpServer.handle` would consult the process-global `Mcp` state (`activeTools`), which other suites
   // replace, making the answer depend on suite order.
   private def call(name: String, args: (String, TestJson.V)*): Json =
     val tool = tools.find(_.name == name).getOrElse(fail(s"no $name"))
-    Mcp.shapedResult(tool, TestJson.obj(args*), structured = true)
+    McpServer.shapedResult(tool, TestJson.obj(args*), structured = true)
 
   private def payload(res: Json): Json = TestJson.read(res("content")(0)("text").str)
 

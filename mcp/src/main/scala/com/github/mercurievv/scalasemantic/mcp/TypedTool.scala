@@ -64,7 +64,7 @@ object TypedTool:
       val unknown =
         args.asObject.toList.flatMap(_.keys.toList).filterNot(k => declared(k) || SharedArgs(k))
       if unknown.nonEmpty then
-        Mcp.log.get()(
+        ServerState.log.get()(
           s"warning: $tool ignored unknown argument(s): ${unknown.sorted.mkString(", ")}"
         )
 

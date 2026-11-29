@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
@@ -16,7 +17,7 @@ class OutputSchemaResourcesSuite extends munit.FunSuite:
 
   private val root: Path = Paths.get(".")
   private val tools: List[Tool] =
-    Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
+    McpServer.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
   private val typed = List(
     "find_symbol",
     "find_usages",
@@ -55,7 +56,7 @@ class OutputSchemaResourcesSuite extends munit.FunSuite:
   private val Loc = "com/github/mercurievv/scalasemantic/mcp/McpToolsSupport.loc()."
 
   private def rpc(method: String, params: Json, structured: Boolean = false): Json =
-    Mcp
+    McpServer
       .handle(
         TestJson.obj("jsonrpc" -> "2.0", "id" -> 1, "method" -> method, "params" -> params),
         tools,

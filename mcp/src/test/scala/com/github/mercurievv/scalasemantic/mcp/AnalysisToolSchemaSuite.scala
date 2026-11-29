@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
@@ -15,8 +16,8 @@ import java.nio.file.Path
 import java.nio.file.Paths
 
 /** The analysis tools' `outputSchema` (types in `AnalysisToolResults`, models via the `wire`
-  * module) against their real answers, from this suite's own tool instances (never `Mcp.handle`).
-  * An absent optional is an absent key on the wire — never an explicit `null`.
+  * module) against their real answers, from this suite's own tool instances (never
+  * `McpServer.handle`). An absent optional is an absent key on the wire — never an explicit `null`.
   */
 class AnalysisToolSchemaSuite extends munit.FunSuite:
 
@@ -26,7 +27,7 @@ class AnalysisToolSchemaSuite extends munit.FunSuite:
 
   private val root: Path = Paths.get(".")
   private val az = Analyzer(AnalysisContext(SemanticIndex.fromProject(".")))
-  private val tools: List[Tool] = Mcp.toolsFor(az, root)
+  private val tools: List[Tool] = McpServer.toolsFor(az, root)
   private val Parts =
     SemSym.mainFile("ToolResultParts.scala")
 
@@ -254,7 +255,7 @@ class AnalysisToolSchemaSuite extends munit.FunSuite:
       "method" -> "tools/call",
       "params" -> TestJson.obj("name" -> name, "arguments" -> args)
     )
-    Mcp.handle(req, tools).getOrElse(fail("no response"))
+    McpServer.handle(req, tools).getOrElse(fail("no response"))
 
   test("analysis tools: bad arguments are isError results, never protocol errors"):
     List(

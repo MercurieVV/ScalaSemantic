@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
@@ -18,7 +19,7 @@ class ClassHierarchyFindOverloadsSchemaSuite extends munit.FunSuite:
 
   private val root: Path = Paths.get(".")
   private val tools: List[Tool] =
-    Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
+    McpServer.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
   private def tool(name: String): Tool = tools.find(_.name == name).getOrElse(fail(s"no $name"))
   private def call(name: String, args: (String, TestJson.V)*): Json =
     tool(name).run(TestJson.obj(args*))
@@ -111,7 +112,7 @@ class ClassHierarchyFindOverloadsSchemaSuite extends munit.FunSuite:
     conforms("find_overloads", missing)
     val many = call(
       "find_overloads",
-      "symbol" -> "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/Mcp.scala"
+      "symbol" -> "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/ServerState.scala"
     )
     assert(many("candidates").arr.size > 1 && many("note").str.nonEmpty)
     conforms("find_overloads", many)

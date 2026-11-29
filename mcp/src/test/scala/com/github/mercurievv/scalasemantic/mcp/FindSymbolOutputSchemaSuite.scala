@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
@@ -18,7 +19,7 @@ class FindSymbolOutputSchemaSuite extends munit.FunSuite:
 
   private val root: Path = Paths.get(".")
   private val tool: Tool =
-    Mcp
+    McpServer
       .toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
       .find(_.name == "find_symbol")
       .getOrElse(fail("no find_symbol"))
@@ -76,7 +77,7 @@ class FindSymbolOutputSchemaSuite extends munit.FunSuite:
     assert(chars < 2000, s"outputSchema is $chars chars")
 
   private def rpc(method: String, params: Json): Json =
-    Mcp
+    McpServer
       .handle(
         TestJson.obj("jsonrpc" -> "2.0", "id" -> 1, "method" -> method, "params" -> params),
         List(tool),

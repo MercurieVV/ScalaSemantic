@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.analysis.source.Digests
@@ -28,7 +29,7 @@ class AnnotatedSourceStaleSuite extends munit.FunSuite:
     val root = Files.createTempDirectory("ss-stale").nn
     val _ = Files.writeString(root.resolve(Uri), onDisk)
     val docs = compiledFrom.map(t => s.TextDocument(uri = Uri, md5 = md5Of(t))).toVector
-    val tools = Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex(docs))), root)
+    val tools = McpServer.toolsFor(Analyzer(AnalysisContext(SemanticIndex(docs))), root)
     val res = tools
       .find(_.name == "annotated_source")
       .getOrElse(fail("no annotated_source"))

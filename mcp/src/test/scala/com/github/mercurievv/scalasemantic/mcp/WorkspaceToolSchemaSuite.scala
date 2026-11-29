@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
@@ -19,7 +20,7 @@ class WorkspaceToolSchemaSuite extends munit.FunSuite:
 
   private val root: Path = Paths.get(".")
   private val tools: List[Tool] =
-    Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
+    McpServer.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
   private def tool(name: String): Tool = tools.find(_.name == name).getOrElse(fail(s"no $name"))
   private def schemaOf(name: String): Json =
     tool(name).outputSchema.getOrElse(fail(s"$name has no outputSchema"))
@@ -103,7 +104,7 @@ class WorkspaceToolSchemaSuite extends munit.FunSuite:
       "method" -> "tools/call",
       "params" -> TestJson.obj("name" -> name, "arguments" -> args)
     )
-    val r = Mcp.handle(req, tools).getOrElse(fail("no response"))
+    val r = McpServer.handle(req, tools).getOrElse(fail("no response"))
     assert(r.obj.get("error").isEmpty, s"$name: ${TestJson.write(r)}")
     assertEquals(r("result")("isError").bool, true, s"$name: ${TestJson.write(r)}")
     r("result")("content")(0)("text").str

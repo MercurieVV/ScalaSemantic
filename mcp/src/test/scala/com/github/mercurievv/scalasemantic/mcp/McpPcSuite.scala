@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
@@ -61,7 +62,7 @@ class McpPcSuite extends munit.FunSuite:
         Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
         root
       )
-      val resp = Mcp.handle(
+      val resp = McpServer.handle(
         req(
           "tools/call",
           TestJson.obj(
@@ -107,7 +108,7 @@ class McpPcSuite extends munit.FunSuite:
         root
       )
       def outline(args: Json): Json =
-        val resp = Mcp.handle(
+        val resp = McpServer.handle(
           req("tools/call", TestJson.obj("name" -> "document_outline", "arguments" -> args)),
           pcTools
         )
@@ -358,7 +359,7 @@ class McpPcSuite extends munit.FunSuite:
       findSemanticdb("DuplicationAnalyzer.scala.semanticdb", "analysis/compile"),
       rootA
     )
-    copySemanticdb(findSemanticdb("Mcp.scala.semanticdb", "mcp/compile"), rootB)
+    copySemanticdb(findSemanticdb("ServerState.scala.semanticdb", "mcp/compile"), rootB)
 
     val fakeBin = temp.resolve("fake-bin").nn
     java.nio.file.Files.createDirectories(fakeBin)
@@ -423,7 +424,7 @@ class McpPcSuite extends munit.FunSuite:
         "tools/call",
         TestJson.obj(
           "name" -> "find_symbol",
-          "arguments" -> TestJson.obj("query" -> "Mcp", "exact" -> true)
+          "arguments" -> TestJson.obj("query" -> "ServerState", "exact" -> true)
         ),
         id = TestJson.num(4)
       ),
@@ -471,7 +472,10 @@ class McpPcSuite extends munit.FunSuite:
     assertEquals(setRoot("root").str, rootB.toString)
     assertEquals(setRoot("cached").bool, false)
     val rootBFind = body(3)
-    assert(rootBFind("symbols").arr.exists(_("symbol").str.endsWith("/Mcp.")), rootBFind.noSpaces)
+    assert(
+      rootBFind("symbols").arr.exists(_("symbol").str.endsWith("/ServerState.")),
+      rootBFind.noSpaces
+    )
     val staleFind = body(4)
     assertEquals(staleFind("count").num, 0.0)
     val currentRoot = body(5)
@@ -615,7 +619,10 @@ class McpPcSuite extends munit.FunSuite:
       )
       def pcCall(tool: String, args: Json): Json =
         val resp =
-          Mcp.handle(req("tools/call", TestJson.obj("name" -> tool, "arguments" -> args)), pcTools)
+          McpServer.handle(
+            req("tools/call", TestJson.obj("name" -> tool, "arguments" -> args)),
+            pcTools
+          )
         TestJson.read(resp.getOrElse(fail("no response"))("result")("content")(0)("text").str)
 
       // type_at_position without `source`: the empty disk index has nothing for this file, so the
@@ -667,7 +674,7 @@ class McpPcSuite extends munit.FunSuite:
         root
       )
       val line = 3; val character = source.linesIterator.toList(3).indexOf("???")
-      val resp = Mcp.handle(
+      val resp = McpServer.handle(
         req(
           "tools/call",
           TestJson.obj(
@@ -708,7 +715,7 @@ class McpPcSuite extends munit.FunSuite:
         root
       )
       val line = 3; val character = source.linesIterator.toList(3).indexOf("???")
-      val resp = Mcp.handle(
+      val resp = McpServer.handle(
         req(
           "tools/call",
           TestJson.obj(
@@ -742,7 +749,7 @@ class McpPcSuite extends munit.FunSuite:
         backend.overlay(new SemanticIndex(Vector.empty), file.toUri, source, "Holes.scala")
       val tools = McpTools.all(Analyzer(AnalysisContext(index, Some(backend))), root)
       val line = 3; val character = source.linesIterator.toList(3).indexOf("???")
-      val resp = Mcp.handle(
+      val resp = McpServer.handle(
         req(
           "tools/call",
           TestJson.obj(
@@ -776,7 +783,7 @@ class McpPcSuite extends munit.FunSuite:
         root
       )
       val line = 2; val character = source.linesIterator.toList(2).indexOf("comment")
-      val resp = Mcp.handle(
+      val resp = McpServer.handle(
         req(
           "tools/call",
           TestJson.obj(
@@ -812,7 +819,7 @@ class McpPcSuite extends munit.FunSuite:
         Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
         root
       )
-      val resp = Mcp.handle(
+      val resp = McpServer.handle(
         req(
           "tools/call",
           TestJson.obj(
@@ -837,7 +844,7 @@ class McpPcSuite extends munit.FunSuite:
   test("hole_context: without a classpath the tool returns the no-classpath error") {
     val root = java.nio.file.Files.createTempDirectory("mcp-hole-nocp").nn
     val tools = McpTools.all(Analyzer(AnalysisContext(new SemanticIndex(Vector.empty))), root)
-    val resp = Mcp.handle(
+    val resp = McpServer.handle(
       req(
         "tools/call",
         TestJson.obj(
@@ -869,7 +876,7 @@ class McpPcSuite extends munit.FunSuite:
         Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
         root
       )
-      val resp = Mcp.handle(
+      val resp = McpServer.handle(
         req(
           "tools/call",
           TestJson.obj(
@@ -916,7 +923,7 @@ class McpPcSuite extends munit.FunSuite:
         Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
         root
       )
-      val resp = Mcp.handle(
+      val resp = McpServer.handle(
         req(
           "tools/call",
           TestJson.obj(
@@ -969,7 +976,7 @@ class McpPcSuite extends munit.FunSuite:
         Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
         root
       )
-      val resp = Mcp.handle(
+      val resp = McpServer.handle(
         req(
           "tools/call",
           TestJson.obj(
@@ -1019,7 +1026,7 @@ class McpPcSuite extends munit.FunSuite:
         Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
         root
       )
-      val resp = Mcp.handle(
+      val resp = McpServer.handle(
         req(
           "tools/call",
           TestJson.obj(
@@ -1045,7 +1052,7 @@ class McpPcSuite extends munit.FunSuite:
   test("resolve_references: without a classpath the tool returns the no-classpath error") {
     val root = java.nio.file.Files.createTempDirectory("mcp-refs-nocp").nn
     val tools = McpTools.all(Analyzer(AnalysisContext(new SemanticIndex(Vector.empty))), root)
-    val resp = Mcp.handle(
+    val resp = McpServer.handle(
       req(
         "tools/call",
         TestJson.obj(

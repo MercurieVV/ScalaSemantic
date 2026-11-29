@@ -1,13 +1,16 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
+import com.github.mercurievv.scalasemantic.pc.classpath.ClasspathResolver
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import io.circe.Json
 
-/** Phase 4: MCP protocol + tool wiring, driven through the pure `Mcp.handle` against the fixtures
-  * index. Also pins the token-discipline contract: lean by default, structured under `detailed`.
+/** Phase 4: MCP protocol + tool wiring, driven through the pure `McpServer.handle` against the
+  * fixtures index. Also pins the token-discipline contract: lean by default, structured under
+  * `detailed`.
   */
 class McpSuite extends munit.FunSuite:
 
@@ -17,7 +20,7 @@ class McpSuite extends munit.FunSuite:
   override val munitTimeout: scala.concurrent.duration.Duration =
     scala.concurrent.duration.Duration("300s")
 
-  private val tools = Mcp.toolsFor(
+  private val tools = McpServer.toolsFor(
     Analyzer(AnalysisContext(SemanticIndex.fromProject("."))),
     java.nio.file.Paths.get(".").toAbsolutePath.nn
   )
@@ -41,7 +44,7 @@ class McpSuite extends munit.FunSuite:
     TestJson.read(text)
 
   private def callResponse(name: String, args: Json): Option[Json] =
-    Mcp.handle(req("tools/call", TestJson.obj("name" -> name, "arguments" -> args)), tools)
+    McpServer.handle(req("tools/call", TestJson.obj("name" -> name, "arguments" -> args)), tools)
 
   @SuppressWarnings(Array("org.wartremover.warts.MutableDataStructures"))
   private def jsonArray(value: Json): Vector[Json] =
@@ -49,9 +52,11 @@ class McpSuite extends munit.FunSuite:
 
   test("initialize echoes the protocol version, advertises the server, and ships instructions") {
     val r =
-      Mcp.handle(req("initialize", TestJson.obj("protocolVersion" -> "2025-06-18")), tools).get
+      McpServer
+        .handle(req("initialize", TestJson.obj("protocolVersion" -> "2025-06-18")), tools)
+        .get
     assertEquals(r("result")("protocolVersion").str, "2025-06-18")
-    assertEquals(r("result")("serverInfo")("name").str, Mcp.ServerName)
+    assertEquals(r("result")("serverInfo")("name").str, McpServer.ServerName)
     // instructions must steer the model to prefer these tools over grep
     val instr = r("result")("instructions").str
     assert(instr.toLowerCase.contains("grep"), instr)
@@ -60,7 +65,9 @@ class McpSuite extends munit.FunSuite:
 
   test("initialize instructions describe the annotation-aware edit path") {
     val r =
-      Mcp.handle(req("initialize", TestJson.obj("protocolVersion" -> "2025-06-18")), tools).get
+      McpServer
+        .handle(req("initialize", TestJson.obj("protocolVersion" -> "2025-06-18")), tools)
+        .get
     val instr = r("result")("instructions").str
     // Reading annotated is already covered above; editing is the part agents never find.
     assert(instr.contains("sentinel"), instr)
@@ -201,7 +208,7 @@ class McpSuite extends munit.FunSuite:
   }
 
   test("tools/list exposes all tools with schemas") {
-    val r = Mcp.handle(req("tools/list", TestJson.obj()), tools).get
+    val r = McpServer.handle(req("tools/list", TestJson.obj()), tools).get
     val names = r("result")("tools").arr.map(_("name").str).toSet
     assertEquals(names.size, 33)
     assert(names.contains("value_flow"), names.toString)
@@ -441,7 +448,7 @@ class McpSuite extends munit.FunSuite:
       "tools/call",
       TestJson.obj("name" -> "find_symbol", "arguments" -> TestJson.obj("query" -> "Animal"))
     )
-    val _ = Mcp.handle(rq, tools, (n, a) => { val _ = captured.updateAndGet(_ :+ (n -> a)) })
+    val _ = McpServer.handle(rq, tools, (n, a) => { val _ = captured.updateAndGet(_ :+ (n -> a)) })
     val c = captured.get
     assertEquals(c.map(_._1), List("find_symbol"))
     assertEquals(c.head._2("query").str, "Animal")
@@ -449,15 +456,15 @@ class McpSuite extends munit.FunSuite:
 
   test("fileLogger writes timestamped tool-call lines to <root>/scala-semantic-mcp.log") {
     val dir = java.nio.file.Files.createTempDirectory("ss-log").nn
-    val log = Mcp.fileLogger(dir)
+    val log = Logging.fileLogger(dir, McpServer.ServerName)
     log("serving from '.'")
-    Mcp.logToolCall(log)("find_symbol", TestJson.obj("query" -> "Animal"))
-    val file = dir.resolve(s"${Mcp.ServerName}.log")
+    Logging.logToolCall(log)("find_symbol", TestJson.obj("query" -> "Animal"))
+    val file = dir.resolve(s"${McpServer.ServerName}.log")
     val lines = java.nio.file.Files.readAllLines(file).nn
     assertEquals(lines.size, 2)
     assert(lines.get(0).nn.endsWith("serving from '.'"), lines.get(0))
     assert(lines.get(1).nn.contains("""call find_symbol {"query":"Animal"}"""), lines.get(1))
-    assert(lines.get(1).nn.startsWith(s"[${Mcp.ServerName}] "), lines.get(1))
+    assert(lines.get(1).nn.startsWith(s"[${McpServer.ServerName}] "), lines.get(1))
   }
 
   test("resolveClasspathSpec preserves flat classpath file compatibility") {
@@ -465,7 +472,7 @@ class McpSuite extends munit.FunSuite:
     val cpFile = root.resolve("classpath.txt").nn
     java.nio.file.Files.writeString(cpFile, "lib/a.jar\nlib/b.jar")
 
-    val resolved = Mcp.resolveClasspathSpec(cpFile.toString, root)
+    val resolved = ClasspathResolver.resolveClasspathSpec(cpFile.toString, root)
     assertEquals(resolved.modules.map(_.id).toList, List("flat"))
     assertEquals(
       resolved.merged.toList,
@@ -500,7 +507,8 @@ class McpSuite extends munit.FunSuite:
     )
     java.nio.file.Files.writeString(cpFile, TestJson.write(json))
 
-    val resolved = Mcp.resolveClasspathSpec(".scala-semantic/classpath-sbt.json", root)
+    val resolved =
+      ClasspathResolver.resolveClasspathSpec(".scala-semantic/classpath-sbt.json", root)
     assertEquals(resolved.modules.map(_.id).toList, List("app", "app.jvm"))
     assertEquals(
       resolved.moduleFor("app/jvm/src/main/scala/Main.scala", root).map(_.id),
@@ -551,9 +559,10 @@ class McpSuite extends munit.FunSuite:
       )
     )
 
-    val files = Mcp.discoverClasspathMetadata(root)
+    val files = ClasspathResolver.discoverClasspathMetadata(root)
     assertEquals(files.toList, List(cpFile))
-    val resolved = Mcp.resolveClasspath(None, root).getOrElse(fail("classpath not discovered"))
+    val resolved =
+      ClasspathResolver.resolveClasspath(None, root).getOrElse(fail("classpath not discovered"))
     assertEquals(resolved.modules.map(_.id).toList, List("root"))
     assertEquals(resolved.merged.toList, List(root.resolve("target/classes").normalize().nn))
   }
@@ -619,9 +628,10 @@ class McpSuite extends munit.FunSuite:
       )
     )
 
-    val files = Mcp.discoverClasspathMetadata(root)
+    val files = ClasspathResolver.discoverClasspathMetadata(root)
     assertEquals(files.toList, List(rootCp, childCp))
-    val resolved = Mcp.resolveClasspath(None, root).getOrElse(fail("classpath not discovered"))
+    val resolved =
+      ClasspathResolver.resolveClasspath(None, root).getOrElse(fail("classpath not discovered"))
     assertEquals(resolved.modules.map(_.id).toList, List("root", "app"))
     assertEquals(
       resolved.classpathFor("modules/app/src/main/scala/Main.scala", root).toList,
@@ -671,9 +681,10 @@ class McpSuite extends munit.FunSuite:
       )
     )
 
-    val files = Mcp.discoverClasspathMetadata(root)
+    val files = ClasspathResolver.discoverClasspathMetadata(root)
     assertEquals(files.toList, List(cpFile))
-    val resolved = Mcp.resolveClasspath(None, root).getOrElse(fail("classpath not discovered"))
+    val resolved =
+      ClasspathResolver.resolveClasspath(None, root).getOrElse(fail("classpath not discovered"))
     assertEquals(resolved.modules.map(_.id).toList, List("app"))
   }
 
@@ -752,9 +763,10 @@ class McpSuite extends munit.FunSuite:
       )
     )
 
-    val files = Mcp.discoverClasspathMetadata(root)
+    val files = ClasspathResolver.discoverClasspathMetadata(root)
     assertEquals(files.toSet, Set(appCp, libCp))
-    val resolved = Mcp.resolveClasspath(None, root).getOrElse(fail("classpath not discovered"))
+    val resolved =
+      ClasspathResolver.resolveClasspath(None, root).getOrElse(fail("classpath not discovered"))
     assertEquals(resolved.modules.map(_.id).toSet, Set("app", "lib"))
   }
 
@@ -799,9 +811,10 @@ class McpSuite extends munit.FunSuite:
       )
     )
 
-    val files = Mcp.discoverClasspathMetadata(root)
+    val files = ClasspathResolver.discoverClasspathMetadata(root)
     assertEquals(files.toList, List(cpFile))
-    val resolved = Mcp.resolveClasspath(None, root).getOrElse(fail("classpath not discovered"))
+    val resolved =
+      ClasspathResolver.resolveClasspath(None, root).getOrElse(fail("classpath not discovered"))
     assertEquals(resolved.modules.map(_.id).toList, List("external"))
   }
 
@@ -859,7 +872,7 @@ class McpSuite extends munit.FunSuite:
       )
     )
 
-    val files = Mcp.discoverClasspathMetadata(root)
+    val files = ClasspathResolver.discoverClasspathMetadata(root)
     assertEquals(files.toList, List(cpFile))
   }
 
@@ -908,9 +921,10 @@ class McpSuite extends munit.FunSuite:
       )
     )
 
-    val files = Mcp.discoverClasspathMetadata(root)
+    val files = ClasspathResolver.discoverClasspathMetadata(root)
     assertEquals(files.toList, List(cpFile))
-    val resolved = Mcp.resolveClasspath(None, root).getOrElse(fail("classpath not discovered"))
+    val resolved =
+      ClasspathResolver.resolveClasspath(None, root).getOrElse(fail("classpath not discovered"))
     assertEquals(resolved.modules.map(_.id).toList, List("app"))
     assertEquals(
       resolved.classpathFor("modules/app/src/main/scala/Main.scala", root).toList,
@@ -942,9 +956,10 @@ class McpSuite extends munit.FunSuite:
       )
     )
 
-    val files = Mcp.discoverClasspathMetadata(root)
+    val files = ClasspathResolver.discoverClasspathMetadata(root)
     assertEquals(files.toList, List(cpFile))
-    val resolved = Mcp.resolveClasspath(None, root).getOrElse(fail("classpath not discovered"))
+    val resolved =
+      ClasspathResolver.resolveClasspath(None, root).getOrElse(fail("classpath not discovered"))
     assertEquals(resolved.modules.map(_.id).toList, List("app"))
     assertEquals(
       resolved.classpathFor("modules/app/src/main/scala/Main.scala", root).toList,
@@ -954,20 +969,23 @@ class McpSuite extends munit.FunSuite:
 
   test("resolveClasspath ignores missing or invalid metadata files") {
     val root = java.nio.file.Files.createTempDirectory("ss-bad-cp").nn
-    assertEquals(Mcp.resolveClasspath(Some(root.resolve("missing.txt").toString), root), None)
+    assertEquals(
+      ClasspathResolver.resolveClasspath(Some(root.resolve("missing.txt").toString), root),
+      None
+    )
 
     val invalid = root.resolve("classpath-sbt.json").nn
     java.nio.file.Files.writeString(invalid, "{not-json")
-    assertEquals(Mcp.resolveClasspath(Some(invalid.toString), root), None)
+    assertEquals(ClasspathResolver.resolveClasspath(Some(invalid.toString), root), None)
   }
 
   test("notifications get no response") {
     val n = TestJson.obj("jsonrpc" -> "2.0", "method" -> "notifications/initialized")
-    assertEquals(Mcp.handle(n, tools), None)
+    assertEquals(McpServer.handle(n, tools), None)
   }
 
   test("unknown tool yields a JSON-RPC error") {
-    val r = Mcp
+    val r = McpServer
       .handle(
         req("tools/call", TestJson.obj("name" -> "nope", "arguments" -> TestJson.obj())),
         tools
@@ -1360,7 +1378,7 @@ class McpSuite extends munit.FunSuite:
       """{"jsonrpc":"2.0","method":"notifications/initialized"}""",
       """{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"""
     )
-    val out = Mcp.process(in, tools).toList
+    val out = McpServer.process(in, tools).toList
     // 4 lines in (one blank, one notification) → 2 responses out, with matching ids
     assertEquals(out.size, 2)
     assertEquals(TestJson.read(out(0))("id").num, 1.0)
@@ -1370,7 +1388,7 @@ class McpSuite extends munit.FunSuite:
   // Since Task 8 a request is decoded into the typed `RpcRequest` envelope first, so a malformed
   // request that still carries an id is answered with -32600 instead of being dispatched.
   test("a request whose method is not a string is an invalid request (-32600), answered by id") {
-    val r = Mcp
+    val r = McpServer
       .handle(TestJson.obj("jsonrpc" -> "2.0", "id" -> 9, "method" -> 5), tools)
       .getOrElse(fail("no response"))
     assertEquals(r("id").num, 9.0)
@@ -1378,7 +1396,7 @@ class McpSuite extends munit.FunSuite:
   }
 
   test("a request without \"jsonrpc\" is an invalid request (-32600)") {
-    val r = Mcp
+    val r = McpServer
       .handle(TestJson.obj("id" -> 3, "method" -> "tools/list"), tools)
       .getOrElse(fail("no response"))
     assertEquals(r("id").num, 3.0)
@@ -1395,4 +1413,4 @@ class McpSuite extends munit.FunSuite:
   }
 
   private def callResponseRaw(method: String, params: Json): Json =
-    Mcp.handle(req(method, params), tools).getOrElse(fail("no response"))
+    McpServer.handle(req(method, params), tools).getOrElse(fail("no response"))

@@ -2,6 +2,7 @@ package com.github.mercurievv.scalasemantic.analysis
 
 import com.github.mercurievv.scalasemantic.pc.HoleContext
 import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
+import com.github.mercurievv.scalasemantic.pc.classpath.ClasspathResolver
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
 import java.net.URI
@@ -61,7 +62,8 @@ final class AnalysisContext(
 
 /** The project's on-disk SemanticDB index as the server loads and watches it: the
   * [[AnalysisContext]] over it, the fingerprint that tells a recompile, and how much of the source
-  * it covers. The server loads, fingerprints and measures the index through here.
+  * it covers, and the presentation-compiler backends of the build it was compiled from. The server
+  * loads, fingerprints and measures the index through here.
   *
   * Its own object because those three belong together: they are the lifecycle of the index on disk
   * (load it, notice it changed, report what it misses), while an [[AnalysisContext]] is one loaded
@@ -88,3 +90,36 @@ object ProjectIndex:
   /** How many of the Scala sources under `root` `ctx`'s index holds. */
   def coverage(root: Path, ctx: AnalysisContext): SemanticIndex.Coverage =
     SemanticIndex.coverage(Seq(root), ctx.index)
+
+  /** The classpath spec that governs `root` for a server started on `startRoot` with the classpath
+    * argument `arg` (else `SCALASEMANTIC_CLASSPATH`): an explicit spec applies to its own root
+    * only, every other root discovers its own metadata. See [[ClasspathResolver.classpathSpecFor]].
+    */
+  def classpathSpecFor(startRoot: Path, arg: Option[String], root: Path): Option[String] =
+    ClasspathResolver.classpathSpecFor(
+      startRoot,
+      ClasspathResolver.explicitClasspathSpec(arg),
+      root
+    )
+
+  /** The backends of the build at `root` under the already-chosen classpath `spec` (`None`:
+    * discover `.scala-semantic` metadata under `root`), paired with where that classpath came from;
+    * `None` when no classpath resolves.
+    */
+  def pcBackends(
+      spec: Option[String],
+      root: Path,
+      log: String => Unit
+  ): Option[(PcBackendPool, String)] =
+    ClasspathResolver.resolveClasspathWithSource(spec, root).map { resolved =>
+      val cp = resolved.classpath
+      log(
+        s"PC backend enabled from ${resolved.source} (${cp.modules.size} modules, ${cp.merged.size} merged classpath entries)"
+      )
+      val pool = PcBackendPool(
+        uri => cp.moduleFor(uri, root).map(m => PcModule(m.id, m.classpath)),
+        root,
+        log
+      )
+      (pool, resolved.source)
+    }

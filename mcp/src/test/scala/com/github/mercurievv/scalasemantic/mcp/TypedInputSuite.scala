@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
@@ -17,7 +18,7 @@ import java.nio.file.Paths
 class TypedInputSuite extends munit.FunSuite:
 
   private val root: Path = Paths.get(".")
-  private val tool: Tool = Mcp
+  private val tool: Tool = McpServer
     .toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
     .find(_.name == "find_symbol")
     .getOrElse(fail("no find_symbol"))
@@ -63,7 +64,7 @@ class TypedInputSuite extends munit.FunSuite:
   test("unknown arguments are logged only when the warning is switched on"):
     val key = "scalasemantic.warnUnknownArgs"
     val seen = new java.util.concurrent.ConcurrentLinkedQueue[String]()
-    val previous = Mcp.log.getAndSet(line => { val _ = seen.add(line) })
+    val previous = ServerState.log.getAndSet(line => { val _ = seen.add(line) })
     try
       val _ = run("query" -> "Analyzer", "limit" -> 1, "bogus" -> 1)
       assert(seen.isEmpty, "off by default")
@@ -75,10 +76,10 @@ class TypedInputSuite extends munit.FunSuite:
       assert(!line.contains("fields"), "shared shaping args are never reported")
     finally
       val _ = System.clearProperty(key)
-      Mcp.log.set(previous)
+      ServerState.log.set(previous)
 
   private val allTools: List[Tool] =
-    Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
+    McpServer.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
 
   test("the symbol-lookup tools derive their inputSchema from typed arguments"):
     val expected: Map[String, (Set[String], Set[String])] = Map(

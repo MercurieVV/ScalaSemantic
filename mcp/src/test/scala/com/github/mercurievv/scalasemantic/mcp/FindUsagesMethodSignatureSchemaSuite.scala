@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
@@ -18,7 +19,7 @@ class FindUsagesMethodSignatureSchemaSuite extends munit.FunSuite:
 
   private val root: Path = Paths.get(".")
   private val tools: List[Tool] =
-    Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
+    McpServer.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
   private def tool(name: String): Tool = tools.find(_.name == name).getOrElse(fail(s"no $name"))
   private def call(name: String, args: (String, TestJson.V)*): Json =
     tool(name).run(TestJson.obj(args*))
@@ -131,7 +132,7 @@ class FindUsagesMethodSignatureSchemaSuite extends munit.FunSuite:
   test("method_signature: a file defining many methods answers {candidates, note}"):
     val res = call(
       "method_signature",
-      "symbol" -> "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/Mcp.scala"
+      "symbol" -> "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/ServerState.scala"
     )
     assert(res("candidates").arr.size > 1)
     assert(res("note").str.nonEmpty)
@@ -141,7 +142,7 @@ class FindUsagesMethodSignatureSchemaSuite extends munit.FunSuite:
 
   test("tools/list advertises both outputSchemas and tools/call returns structuredContent"):
     def rpc(method: String, params: Json): Json =
-      Mcp
+      McpServer
         .handle(
           TestJson.obj("jsonrpc" -> "2.0", "id" -> 1, "method" -> method, "params" -> params),
           tools,
