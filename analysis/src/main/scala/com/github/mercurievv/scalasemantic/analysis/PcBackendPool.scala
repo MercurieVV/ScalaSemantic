@@ -51,7 +51,7 @@ final class PcBackendPool(
   def close(): Unit =
     PcBackendPool
       .closeAll(backends.values().asScala.toList)
-      .foreach(t => log(s"PC backend failed to close: $t"))
+      .foreach(t => log(s"PC backend failed to close for $workspace: $t"))
     backends.clear()
 
 object PcBackendPool:

@@ -59,11 +59,17 @@ object ToolRunner:
   private def field(j: Json, key: String): Option[Json] =
     j.asObject.flatMap(_(key)).filterNot(_.isNull)
 
-  /** `key` read as `what`: absent is `None`, present with another type fails the doc build. */
+  /** `key` read as `what`: absent is `None`; present with another type, `Json.Null` included, fails
+    * the doc build (a fence that spells the field out asked for something, so it is not silently
+    * dropped).
+    */
   private def typed[A](j: Json, key: String, what: String)(read: Json => Option[A]): Option[A] =
-    field(j, key).map(v =>
-      read(v).getOrElse(sys.error(s"docs JSON: '$key' must be $what, got: ${v.noSpaces.take(80)}"))
-    )
+    j.asObject
+      .flatMap(_(key))
+      .map(v =>
+        read(v)
+          .getOrElse(sys.error(s"docs JSON: '$key' must be $what, got: ${v.noSpaces.take(80)}"))
+      )
 
   private def text(j: Json, key: String): Option[String] = typed(j, key, "a string")(_.asString)
 

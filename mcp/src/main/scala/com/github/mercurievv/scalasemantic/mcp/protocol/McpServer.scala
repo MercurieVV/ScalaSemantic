@@ -82,21 +82,22 @@ object McpServer:
     */
   private[mcp] def unresolvedRootTools(scratch: Path, message: String): List[Tool] =
     val passthrough = Set("set_workspace_root", "get_workspace_root")
-    buildState(scratch, None, _ => ()).tools.map { tool =>
+    stateOf(scratch, None).tools.map { tool =>
       if passthrough.contains(tool.name) then tool
       else tool.copy(run = _ => ContentBlock.text(message).asJson)
     }
 
-  /** The state for `rootPath` under the already-chosen classpath `classpath` (see
-    * [[ProjectIndex.classpathSpecFor]]); without one, classpath metadata is discovered under the
-    * root, and with none found the state is index-only.
+  /** The state for `rootPath` in a server started on `startRoot` with the classpath argument
+    * `classpath` (see [[ProjectIndex.pcBackends]]); with no classpath found the state is
+    * index-only.
     */
   private[mcp] def buildState(
-      rootPath: Path,
+      startRoot: Path,
       classpath: Option[String],
+      rootPath: Path,
       log: String => Unit
   ): McpState =
-    val pc = ProjectIndex.pcBackends(classpath, rootPath, log)
+    val pc = ProjectIndex.pcBackends(startRoot, classpath, rootPath, log)
     if pc.isEmpty then log(s"PC backend disabled for $rootPath; no classpath metadata found")
     stateOf(rootPath, pc)
 
@@ -278,9 +279,6 @@ object McpServer:
         log(s"$what failed with ${t.getClass.getName}: ${t.getMessage}\n$sw")
         Left(t)
 
-  /** Success payload: the JSON as a text block (all clients), plus `structuredContent` when the
-    * tool declares an `outputSchema` and produced an object — MCP requires the two to agree.
-    */
   /** Runs the tool and applies the caller's `fields` / `countOnly` / `limit` ([[ResultShaping]]). A
     * shaped result no longer matches the tool's `outputSchema`, so it never carries
     * `structuredContent`.
@@ -289,6 +287,9 @@ object McpServer:
     val spec = ResultShaping.specOf(tool, args)
     toolResult(tool, ResultShaping.shape(spec, tool.run(args)), structured && spec.isNoop)
 
+  /** Success payload: the JSON as a text block (all clients), plus `structuredContent` when the
+    * tool declares an `outputSchema` and produced an object — MCP requires the two to agree.
+    */
   private def toolResult(tool: Tool, result: Json, structured: Boolean): Json =
     ToolCallResult
       .text(result.noSpaces, Option.when(structured && tool.outputSchema.isDefined)(result))
@@ -336,9 +337,7 @@ object McpServer:
     // Every state built from here on is cached in `stateCache`; the `finally` below closes the
     // presentation-compiler backends of each one when the loop ends (EOF or an unhandled throwable).
     ServerState.stateCache.clear()
-    stateFactory.set(path =>
-      buildState(path, ProjectIndex.classpathSpecFor(rootPath, classpath, path), currentLog)
-    )
+    stateFactory.set(path => buildState(rootPath, classpath, path, currentLog))
     try
       unresolvedRoot match
         // With an unresolved root there is nothing safe to index: building state over cwd is
@@ -378,8 +377,7 @@ object McpServer:
       args: Json
   ): Either[String, Json] =
     val rootPath = Paths.get(root).toAbsolutePath.nn
-    val builtState =
-      buildState(rootPath, ProjectIndex.classpathSpecFor(rootPath, classpath, rootPath), _ => ())
+    val builtState = buildState(rootPath, classpath, rootPath, _ => ())
     try
       builtState.tools.find(_.name == tool) match
         case Some(t) =>

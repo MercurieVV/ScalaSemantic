@@ -91,26 +91,23 @@ object ProjectIndex:
   def coverage(root: Path, ctx: AnalysisContext): SemanticIndex.Coverage =
     SemanticIndex.coverage(Seq(root), ctx.index)
 
-  /** The classpath spec that governs `root` for a server started on `startRoot` with the classpath
-    * argument `arg` (else `SCALASEMANTIC_CLASSPATH`): an explicit spec applies to its own root
-    * only, every other root discovers its own metadata. See [[ClasspathResolver.classpathSpecFor]].
-    */
-  def classpathSpecFor(startRoot: Path, arg: Option[String], root: Path): Option[String] =
-    ClasspathResolver.classpathSpecFor(
-      startRoot,
-      ClasspathResolver.explicitClasspathSpec(arg),
-      root
-    )
-
-  /** The backends of the build at `root` under the already-chosen classpath `spec` (`None`:
-    * discover `.scala-semantic` metadata under `root`), paired with where that classpath came from;
-    * `None` when no classpath resolves.
+  /** The backends of the build at `root` for a server started on `startRoot` with the classpath
+    * argument `classpathArg` (else `SCALASEMANTIC_CLASSPATH`), paired with where that classpath
+    * came from; `None` when no classpath resolves. An explicit classpath applies to `startRoot`
+    * only; every other root discovers its own `.scala-semantic` metadata (see
+    * [[ClasspathResolver.classpathSpecFor]]).
     */
   def pcBackends(
-      spec: Option[String],
+      startRoot: Path,
+      classpathArg: Option[String],
       root: Path,
       log: String => Unit
   ): Option[(PcBackendPool, String)] =
+    val spec = ClasspathResolver.classpathSpecFor(
+      startRoot,
+      ClasspathResolver.explicitClasspathSpec(classpathArg),
+      root
+    )
     ClasspathResolver.resolveClasspathWithSource(spec, root).map { resolved =>
       val cp = resolved.classpath
       log(
