@@ -6,6 +6,7 @@ import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
 import java.net.URI
 import java.nio.file.Path
+import java.nio.file.Paths
 
 /** Everything an analysis service reads: the SemanticDB index it answers from, and the optional
   * presentation-compiler backends that regenerate SemanticDB for a live buffer. One immutable value
@@ -49,6 +50,15 @@ final class AnalysisContext(
   def holesAt(fileUri: URI, code: String, docUri: String, offset: Int): Option[HoleContext.Result] =
     backendFor(docUri).map(_.holes.at(fileUri, code, offset))
 
+  /** Runs `body` on this index with a presentation compiler over the current JVM's own classpath
+    * (live buffers without build metadata, e.g. the tool CLI), and shuts that compiler down when
+    * `body` returns — so whatever needs the backend must happen inside `body`.
+    */
+  def withCurrentJvmPc[A](workspace: Path)(body: AnalysisContext => A): A =
+    PresentationCompilerBackend.useCurrentJvm(workspace = Some(workspace)) { backend =>
+      body(AnalysisContext(index, Some(backend)))
+    }
+
 /** The project's on-disk SemanticDB index as the server loads and watches it: the
   * [[AnalysisContext]] over it, the fingerprint that tells a recompile, and how much of the source
   * it covers. The server loads, fingerprints and measures the index through here.
@@ -65,6 +75,12 @@ object ProjectIndex:
       pcSelector: Option[String => Option[PresentationCompilerBackend]] = None
   ): AnalysisContext =
     AnalysisContext(SemanticIndex.fromProject(root), pcSelector = pcSelector)
+
+  /** A context over exactly the `*.semanticdb` files under `dirs` (no project-layout discovery),
+    * e.g. an index directory handed to the tool CLI.
+    */
+  def fromDirs(dirs: Seq[String]): AnalysisContext =
+    AnalysisContext(SemanticIndex.fromRoots(dirs.map(Paths.get(_))))
 
   /** What changes when the `*.semanticdb` files under `root` do. */
   def fingerprint(root: Path): SemanticIndex.Fingerprint = SemanticIndex.fingerprint(Seq(root))

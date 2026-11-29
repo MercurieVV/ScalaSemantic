@@ -1,10 +1,8 @@
 package com.github.mercurievv.scalasemantic.mcp
 
-import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
+import com.github.mercurievv.scalasemantic.analysis.ProjectIndex
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
-import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
-import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import io.circe.Json
 
 import java.nio.file.Files
@@ -18,10 +16,10 @@ object ToolCli:
     val argsJson = J.read(m.getOrElse("args", "{}"))
     val root = Paths.get(m.getOrElse("root", "."))
 
-    val index = SemanticIndex.fromRoots(Seq(Paths.get(indexDir)))
+    val ctx = ProjectIndex.fromDirs(Seq(indexDir))
 
     // Runs the named tool against `analyzer` and returns the pretty JSON. Kept as a local so the
-    // presentation-compiler branch can call it INSIDE `useCurrentJvm` — the PC backend is torn down
+    // presentation-compiler branch can call it INSIDE `withCurrentJvmPc` — the PC backend is torn down
     // when that block returns, so the tool must run before then (running it after threw
     // CancellationException).
     def runTool(analyzer: Analyzer, args: Json): String =
@@ -37,7 +35,7 @@ object ToolCli:
     // actually reports, and instead of one JVM spin-up per tool (multiplies badly across a doc
     // build with dozens of tool sections).
     if m.contains("describe") then
-      val tools = McpTools.all(Analyzer(AnalysisContext(index)), root)
+      val tools = McpTools.all(Analyzer(ctx), root)
       val descriptions = tools.map(t => J.obj("name" -> t.name, "description" -> t.description))
       println(J.write(J.arr(descriptions*), indent = 2))
     else
@@ -47,11 +45,11 @@ object ToolCli:
           val sourceText = new String(Files.readAllBytes(Paths.get(sourcePath)))
           val withSource =
             argsJson.withFields(List("source" -> J.str(sourceText), "uri" -> J.str(uri)))
-          PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-            runTool(Analyzer(AnalysisContext(index, Some(backend))), withSource)
+          ctx.withCurrentJvmPc(root) { withPc =>
+            runTool(Analyzer(withPc), withSource)
           }
         case None =>
-          runTool(Analyzer(AnalysisContext(index)), argsJson)
+          runTool(Analyzer(ctx), argsJson)
 
       println(output)
 

@@ -1,9 +1,10 @@
 package com.github.mercurievv.scalasemantic.mcp
 
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
+import com.github.mercurievv.scalasemantic.analysis.PcBackendPool
+import com.github.mercurievv.scalasemantic.analysis.PcModule
 import com.github.mercurievv.scalasemantic.analysis.ProjectIndex
 import com.github.mercurievv.scalasemantic.mcp.JOps.*
-import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import com.github.mercurievv.scalasemantic.wire.api.*
 import io.circe.Json
@@ -11,7 +12,6 @@ import io.circe.Json
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import scala.jdk.CollectionConverters.*
 import scala.sys.process.Process
@@ -43,18 +43,14 @@ object Mcp:
       root: Path,
       analyzer: Analyzer,
       tools: List[Tool],
-      pcBackends: Option[ModulePresentationCompilerBackends] = None,
+      pcBackends: Option[PcBackendPool] = None,
       classpathSource: Option[String] = None,
       fingerprint: SemanticIndex.Fingerprint = SemanticIndex.Fingerprint(0, 0L),
       coverage: SemanticIndex.Coverage = SemanticIndex.Coverage.empty
-  ):
-    def pcSelector: Option[String => Option[PresentationCompilerBackend]] =
-      pcBackends.map(_.backendFor)
+  )
 
   private[mcp] val state = new AtomicReference[Option[McpState]](None)
   private[mcp] val stateCache = new java.util.concurrent.ConcurrentHashMap[Path, McpState]()
-  private[mcp] val backendFor =
-    new AtomicReference[Option[String => Option[PresentationCompilerBackend]]](None)
   private[mcp] val log = new AtomicReference[String => Unit](_ => ())
   private[mcp] val stateFactory = new AtomicReference[Path => McpState](root =>
     val ctx = ProjectIndex.load(root.toString)
@@ -79,7 +75,6 @@ object Mcp:
 
   private[mcp] def activateState(next: McpState): Unit =
     state.set(Some(next))
-    backendFor.set(next.pcSelector)
 
   /** Drop any cached state for `root` and build a fresh one, activating it.
     *
@@ -490,35 +485,6 @@ object Mcp:
       classpath: Seq[Path]
   )
 
-  @SuppressWarnings(Array("org.wartremover.warts.MutableDataStructures"))
-  private[mcp] final class ModulePresentationCompilerBackends(
-      classpath: ResolvedClasspath,
-      rootPath: Path,
-      log: String => Unit = _ => ()
-  ) extends AutoCloseable:
-
-    private val backends = ConcurrentHashMap[String, PresentationCompilerBackend]()
-
-    def backendFor(docUri: String): Option[PresentationCompilerBackend] =
-      classpath.moduleFor(docUri, rootPath).map { module =>
-        backends.computeIfAbsent(
-          module.id,
-          _ =>
-            val targetId = s"scala-semantic-pc-${module.id.replaceAll("[^A-Za-z0-9_.-]", "_")}"
-            log(
-              s"PC backend opened for module '${module.id}' (${module.classpath.size} classpath entries)"
-            )
-            new PresentationCompilerBackend(
-              module.classpath,
-              workspace = Some(rootPath),
-              buildTargetId = targetId
-            )
-        )
-      }
-
-    def close(): Unit =
-      backends.values().asScala.foreach(_.close())
-
   /** Blocking stdio loop. Loads the SemanticDB index for `root` once, then serves requests.
     *
     * `classpath`, when given, enables the presentation-compiler second backend (live overlay of
@@ -564,7 +530,7 @@ object Mcp:
           val initialState = stateFactory.get()(rootPath)
           activateState(initialState)
           Mcp.stateCache.put(rootPath, initialState)
-          runLoop(root, rootPath, initialState.pcSelector, currentLog, logging)
+          runLoop(root, rootPath, initialState.pcBackends, currentLog, logging)
       currentLog("stdin closed; shutting down")
     catch
       case t: Throwable =>
@@ -610,7 +576,11 @@ object Mcp:
     resolveClasspathWithSource(classpath, rootPath) match
       case Some(resolved) =>
         val cp = resolved.classpath
-        val backends = ModulePresentationCompilerBackends(cp, rootPath, log)
+        val backends = PcBackendPool(
+          uri => cp.moduleFor(uri, rootPath).map(m => PcModule(m.id, m.classpath)),
+          rootPath,
+          log
+        )
         log(
           s"PC backend enabled from ${resolved.source} (${cp.modules.size} modules, ${cp.merged.size} merged classpath entries)"
         )
@@ -642,14 +612,13 @@ object Mcp:
           coverage = cov
         )
 
-  /** The read/eval/write loop, parameterized over the (already-acquired, optional) PC backend.
-    * Split out of [[serve]] so the backend's acquire/release stays bracketed by
-    * [[PresentationCompilerBackend.use]] in the caller rather than manually closed here.
+  /** The read/eval/write loop, parameterized over the (already-opened, optional) PC backends. Split
+    * out of [[serve]], which closes the backends when the loop ends.
     */
   private def runLoop(
       root: String,
       rootPath: Path,
-      backendFor: Option[String => Option[PresentationCompilerBackend]],
+      pcBackends: Option[PcBackendPool],
       log: String => Unit,
       logging: LogConfig
   ): Unit =
@@ -657,13 +626,13 @@ object Mcp:
       .map(_.tools)
       .getOrElse(
         toolsFor(
-          Analyzer(ProjectIndex.load(root, backendFor)),
+          Analyzer(ProjectIndex.load(root, pcBackends.map(_.backendFor))),
           rootPath
         )
       )
     log(
       s"serving from '$root' with ${tools.size} tools" +
-        (if backendFor.isEmpty then " (index-only; pass a classpath to enable live buffers)"
+        (if pcBackends.isEmpty then " (index-only; pass a classpath to enable live buffers)"
          else "")
     )
     runLoopWithTools(tools, log, logging)
