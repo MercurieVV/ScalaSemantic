@@ -51,7 +51,11 @@ final class AnalysisContext(
 
 /** The project's on-disk SemanticDB index as the server loads and watches it: the
   * [[AnalysisContext]] over it, the fingerprint that tells a recompile, and how much of the source
-  * it covers. The server reaches core's index only through here.
+  * it covers. The server loads, fingerprints and measures the index through here.
+  *
+  * Its own object because those three belong together: they are the lifecycle of the index on disk
+  * (load it, notice it changed, report what it misses), while an [[AnalysisContext]] is one loaded
+  * index being queried.
   */
 object ProjectIndex:
 

@@ -4,7 +4,6 @@ import com.github.mercurievv.scalasemantic.mcp.ToolFailure
 import com.github.mercurievv.scalasemantic.model.ResolutionError
 import com.github.mercurievv.scalasemantic.wire.api.Lookup
 import com.github.mercurievv.scalasemantic.wire.api.OrNotFound
-import io.circe.Json
 
 /** How a tool's outcome becomes its MCP result. A symbol argument that did not resolve is a
   * [[ToolFailure]] (an `isError` result, see `TypedTool.of`) whose text is
@@ -49,7 +48,3 @@ object ToolResults:
   def unresolvedTarget(target: String, e: ResolutionError): String = e match
     case ResolutionError.NotFound(_) => s"could not resolve target '$target' to a file or symbol"
     case other                       => ResolutionError.message(other)
-
-  /** `{uri, found:false}`: the document is not on disk or not readable. */
-  def notFoundUri(uri: String): Json =
-    Json.obj("uri" -> Json.fromString(uri), "found" -> Json.False)

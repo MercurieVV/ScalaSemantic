@@ -16,8 +16,8 @@ import java.nio.file.Paths
 class PlanToolSchemaSuite extends munit.FunSuite:
 
   private val root: Path = Paths.get(".")
-  private val tools: List[Tool] =
-    Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
+  private val az = Analyzer(AnalysisContext(SemanticIndex.fromProject(".")))
+  private val tools: List[Tool] = Mcp.toolsFor(az, root)
   private val Parts =
     SemSym.mainFile("ToolResultParts.scala")
   private val Sym = SemSym.typeOf[NotFoundResult]
@@ -64,6 +64,65 @@ class PlanToolSchemaSuite extends munit.FunSuite:
       "endCharacter" -> 0
     )
     assertEquals(missing("found").bool, false)
+
+  private val PlanTools =
+    List("rename_plan", "batch_rename_plan", "move_plan", "extract_method_plan")
+
+  test("plan tools derive their outputSchema from their result type (TypedTool.of)"):
+    // McpTools.all is the tool list before Mcp attaches any hand-written schema.
+    val raw = McpTools.all(az, root)
+    PlanTools.foreach: n =>
+      assert(raw.find(_.name == n).flatMap(_.outputSchema).isDefined, s"$n has no derived schema")
+
+  private def response(name: String, args: Json): Json =
+    val req = J.obj(
+      "jsonrpc" -> "2.0",
+      "id" -> 1,
+      "method" -> "tools/call",
+      "params" -> J.obj("name" -> name, "arguments" -> args)
+    )
+    Mcp.handle(req, tools).getOrElse(fail("no response"))
+
+  private def errorText(name: String, args: Json): String =
+    val r = response(name, args)
+    assert(r.obj.get("error").isEmpty, s"$name: ${J.write(r)}")
+    assertEquals(r("result")("isError").bool, true, s"$name: ${J.write(r)}")
+    r("result")("content")(0)("text").str
+
+  private def rename(symbol: String, newName: String): Json =
+    J.obj("symbol" -> symbol, "newName" -> newName)
+
+  test("plans: a bad symbol or argument is an isError result, never a protocol error"):
+    List(
+      "rename_plan" -> rename("", "Other"),
+      "rename_plan" -> rename(Sym, "class"),
+      "batch_rename_plan" -> J.obj("renames" -> J.arr(rename("", "Other"))),
+      "batch_rename_plan" -> J.obj("renames" -> J.arr(rename(Sym, "A"), rename(Sym, "class"))),
+      "move_plan" -> J.obj("symbol" -> "", "newOwner" -> "com/github/mercurievv/other/"),
+      "move_plan" -> J.obj("symbol" -> Sym, "newOwner" -> "not.a.package"),
+      "extract_method_plan" -> J.obj(
+        "uri" -> Parts,
+        "startLine" -> 5,
+        "startCharacter" -> 0,
+        "endLine" -> 1,
+        "endCharacter" -> 0
+      )
+    ).foreach { (name, args) =>
+      assert(errorText(name, args).startsWith("error: "), name)
+    }
+
+  test("batch_rename_plan: an invalid entry fails with the text rename_plan gives for it"):
+    assertEquals(
+      errorText(
+        "batch_rename_plan",
+        J.obj("renames" -> J.arr(rename(Sym, "A"), rename(Sym, "class")))
+      ),
+      errorText("rename_plan", rename(Sym, "class"))
+    )
+    assertEquals(
+      errorText("batch_rename_plan", J.obj("renames" -> J.arr(rename("", "Other")))),
+      errorText("rename_plan", rename("", "Other"))
+    )
 
   test("plan schemas stay small"):
     List("rename_plan", "batch_rename_plan", "move_plan", "extract_method_plan").foreach: n =>

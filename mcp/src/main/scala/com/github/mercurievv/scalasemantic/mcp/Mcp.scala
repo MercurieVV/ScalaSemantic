@@ -102,7 +102,7 @@ object Mcp:
 
   /** Re-check the active root's `*.semanticdb` fingerprint against disk and rebuild if it moved.
     *
-    * Runs on every answering request. `SemanticIndex.fingerprint` walks the tree without parsing
+    * Runs on every answering request. `ProjectIndex.fingerprint` walks the tree without parsing
     * anything, and correctness is the point: before this, a recompile left every tool answering
     * from the previous index indefinitely, with no signal that it was doing so (#290). A failure to
     * walk degrades to serving the existing state — never to a failed request.
@@ -121,12 +121,10 @@ object Mcp:
       root: Path,
       coverage: SemanticIndex.Coverage = SemanticIndex.Coverage.empty
   ): List[Tool] =
-    val base = SourceToolSchemas.attach(
-      McpTools.all(az, root, coverage) ++ List(
-        setWorkspaceRootTool(log.get()),
-        getWorkspaceRootTool,
-        refreshWorkspaceTool(log.get())
-      )
+    val base = McpTools.all(az, root, coverage) ++ List(
+      setWorkspaceRootTool(log.get()),
+      getWorkspaceRootTool,
+      refreshWorkspaceTool(log.get())
     )
     base ++ List(OutputSchemaResources.tool(base), BatchTool.tool(base))
 

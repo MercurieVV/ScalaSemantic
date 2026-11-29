@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.wire
 
+import com.github.mercurievv.scalasemantic.model
 import com.github.mercurievv.scalasemantic.model.Clause
 import com.github.mercurievv.scalasemantic.model.Contract
 import com.github.mercurievv.scalasemantic.model.ContractResult
@@ -112,6 +113,66 @@ object AnalysisCodecs:
       pcFallbackHint = Option.when(pcFallback)(pcFallbackHint(v.uri)),
       note = None
     )
+
+  // ---- edit plans (rename_plan, batch_rename_plan, move_plan, extract_method_plan) -----------
+  // A plan on the wire is its compact `api` result: edits as `uri:line:startCol-endCol`, locations
+  // as `uri:line:col`, and an empty list (or import side) absent.
+
+  /** The wire shape of a rename plan. */
+  def plan(p: model.RenamePlan): api.RenamePlanResult =
+    api.RenamePlanResult(
+      p.symbol,
+      renaming(p),
+      p.editCount,
+      p.edits.map(e => editRange(e.uri, e.range))
+    )
+
+  /** The wire shape of a batch of renames, with the edit ranges that conflict. */
+  def plan(b: model.BatchRenamePlan): api.BatchRenamePlanResult =
+    api.BatchRenamePlanResult(
+      perSymbol = b.perSymbol.map(p => api.RenameSummary(p.symbol, renaming(p), p.editCount)),
+      combinedEditCount = b.combinedEdits.size,
+      combinedEdits = b.combinedEdits.map(e => editRange(e.uri, e.range)),
+      conflictCount = b.conflicts.size,
+      conflicts = nonEmpty(b.conflicts)(c =>
+        api.RenameConflict(editRange(c.uriA, c.rangeA), editRange(c.uriB, c.rangeB), c.reason)
+      )
+    )
+
+  /** The wire shape of a move plan. */
+  def plan(p: model.MovePlan): api.MovePlanResult =
+    def present(s: String): Option[String] = Option.when(s.nonEmpty)(s)
+    api.MovePlanResult(
+      symbol = p.symbol,
+      move = s"${p.fromFqn} -> ${p.toFqn}",
+      definition = p.definition.map(api.Locations.format),
+      referenceCount = p.references.size,
+      references = nonEmpty(p.references)(api.Locations.format),
+      imports = nonEmpty(p.imports)(i =>
+        api.ImportEdit(i.uri, present(i.removeImport), present(i.addImport))
+      )
+    )
+
+  /** The wire shape of an extract-method plan. */
+  def plan(p: model.ExtractMethodPlan): api.ExtractMethodPlanResult =
+    api.ExtractMethodPlanResult(
+      uri = p.uri,
+      enclosingMethod = p.enclosingMethod.map(_.displayName),
+      signature = p.signature,
+      call = p.call,
+      parameters = nonEmpty(p.parameters)(b => s"${b.name}: ${b.tpe}"),
+      returns = nonEmpty(p.returns)(b => s"${b.name}: ${b.tpe}"),
+      returnType = p.returnType
+    )
+
+  /** `uri:line:startCol-endCol` (0-based): the start line, and the columns the edit spans. */
+  private def editRange(uri: String, r: model.Range): String =
+    s"$uri:${r.start.line}:${r.start.character}-${r.end.character}"
+
+  private def renaming(p: model.RenamePlan): String = s"${p.fromName} -> ${p.toName}"
+
+  private def nonEmpty[A, B](xs: List[A])(f: A => B): Option[List[B]] =
+    Option.when(xs.nonEmpty)(xs.map(f))
 
   /** Why a PC-fallback answer about `uri` may have gaps (`pcFallbackHint` on the wire). */
   def pcFallbackHint(uri: String): String =

@@ -6,6 +6,9 @@ import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs.given
+import com.github.mercurievv.scalasemantic.wire.api.FileReferencesAnswer
+import com.github.mercurievv.scalasemantic.wire.api.PcFallback
+import com.github.mercurievv.scalasemantic.wire.api.PositionHit
 import io.circe.Json
 
 import java.nio.file.Path
@@ -223,6 +226,22 @@ class AnalysisToolSchemaSuite extends munit.FunSuite:
     List("type_at_position", "resolve_references", "hole_context").foreach: n =>
       val s = J.write(tool(n).outputSchema.getOrElse(fail(n)))
       assert(s.contains("\"pcFallbackHint\""), s"$n: ${s.take(300)}")
+
+  test("type_at_position: the PC-fallback marks come from PcFallback, after the hit's own fields"):
+    val hit = PositionHit("a/B#", "B", "B")
+    assertEquals(
+      J.write(TypedTool.encode(PcFallback.Plain(hit))),
+      """{"symbol":"a/B#","name":"B","type":"B"}"""
+    )
+    assertEquals(
+      J.write(TypedTool.encode(PcFallback.Marked(hit, "hint"))),
+      """{"symbol":"a/B#","name":"B","type":"B","pcFallback":true,"pcFallbackHint":"hint"}"""
+    )
+
+  test("resolve_references: an answer says whether its file was checked"):
+    val refs = FileReferences("a.scala", Nil, 0, None)
+    assert(FileReferencesAnswer.Checked(PcFallback.Plain(refs)).checked)
+    assert(!FileReferencesAnswer.noPresentationCompiler("a.scala").checked)
 
   private def response(name: String, args: Json): Json =
     val req = J.obj(

@@ -48,9 +48,7 @@ object TypedTool:
     withArgs[In](name, description)(in => run(in).fold(failed, encode(_)))
       .copy(outputSchema = Some(OutputSchema.of[Out]))
 
-  /** Input-typed tool whose result is still built by hand (its `outputSchema`, if any, is attached
-    * separately — see `SourceToolSchemas`).
-    */
+  /** Input-typed tool whose result is still built by hand, so it declares no `outputSchema`. */
   def withArgs[In](name: String, description: String)(run: In => Json)(using
       dec: Decoder[In],
       inSchema: Schema[In]

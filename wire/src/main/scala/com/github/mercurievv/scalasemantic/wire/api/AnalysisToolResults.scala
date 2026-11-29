@@ -6,6 +6,8 @@ import io.circe.Encoder
 import sttp.tapir.Schema
 import sttp.tapir.Schema.annotations.description
 
+// Deliberate: every Double in these results is written as before (a whole value without `.0`),
+// so the typed outputs stay byte-identical to the hand-built JSON they replaced (golden parity).
 import CompactNumbers.given
 
 // Wire shapes of the analysis tools: each result is encoded from these types, and its
@@ -231,6 +233,11 @@ final case class FileWithoutPc(
 enum FileReferencesAnswer:
   case Checked(refs: PcFallback[FileReferences])
   case Unchecked(file: FileWithoutPc)
+
+  /** Whether the presentation compiler checked this file. */
+  def checked: Boolean = this match
+    case Checked(_)   => true
+    case Unchecked(_) => false
 
 object FileReferencesAnswer:
   def noPresentationCompiler(uri: String): FileReferencesAnswer =

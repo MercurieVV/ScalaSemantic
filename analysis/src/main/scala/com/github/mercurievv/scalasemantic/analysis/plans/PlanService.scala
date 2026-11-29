@@ -71,12 +71,23 @@ final class PlanService(val ctx: AnalysisContext):
     * Detecting two different symbols renamed to the same `newName` (a semantic collision at a
     * shared call site, not a range overlap) is out of scope — only literal edit-range overlaps are
     * checked.
+    *
+    * `Left` carries why the first entry (in request order) with an invalid `symbol` or `newName`
+    * was rejected; no plan is made then.
     */
-  def batchRenamePlan(renames: List[RenameRequest]): BatchRenamePlan =
-    def unsafe[A](result: Either[String, A]): A = result.fold(sys.error, identity)
-    val plans = renames.map(r =>
-      renamePlan(unsafe(SemanticDbSymbol.from(r.symbol)), unsafe(ScalaIdentifier.from(r.newName)))
-    )
+  def batchRenamePlan(renames: List[RenameRequest]): Either[String, BatchRenamePlan] =
+    renames
+      .foldRight[Either[String, List[RenamePlan]]](Right(Nil)) { (r, rest) =>
+        for
+          symbol <- SemanticDbSymbol.from(r.symbol)
+          newName <- ScalaIdentifier.from(r.newName)
+          plans <- rest
+        yield renamePlan(symbol, newName) :: plans
+      }
+      .map(combine)
+
+  /** One batch's plans combined: all their edits, less every edit overlapping another plan's. */
+  private def combine(plans: List[RenamePlan]): BatchRenamePlan =
 
     def overlaps(a: RenameEdit, b: RenameEdit): Boolean =
       a.uri == b.uri &&
