@@ -194,3 +194,4 @@ The pending gate items above were decided by the user: a, b, c, e, f and g were 
 - Counters count code only: nulls 20 → 12, throws 4 → 2, tries 21 (unchanged). The M11 rows above used the old comment-including definition.
 - Abstractness ignores objects: launcher D 0.818 → 0.0, wire 0.419 → 0.400; others unchanged. core is still 1.0.
 - ArchitectureSuite now has 17 tests, including no forbidden module edges, the mcp boundary scan over SemanticDB occurrences, max 600 lines per file, and the clone limits.
+- Measurement fix (pre-push): metrics now cover only the product modules' main sources (docExamples and mdoc-docs are excluded), and the index keeps one SemanticDB copy per source, preferring the compiler's copy over scalafix's. cloneGroups 1 → 0, because the deliberate docExamples example is no longer counted.

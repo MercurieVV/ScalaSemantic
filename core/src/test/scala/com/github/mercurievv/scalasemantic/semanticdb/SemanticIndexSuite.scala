@@ -99,7 +99,9 @@ class SemanticIndexSuite extends munit.FunSuite:
     assertNotEquals(before, after)
   }
 
-  test("one document per uri when a build holds several SemanticDB copies; newest wins") {
+  test(
+    "one document per uri when a build holds several SemanticDB copies; newest compiler copy wins"
+  ) {
     // Mill's scalafix task writes semanticDbDataDetailed.dest next to compile.dest: same uri twice.
     val dir = java.nio.file.Files.createTempDirectory("semanticdb-copies").nn
     def write(sub: String, sym: String, mtime: Long): Unit =
@@ -111,8 +113,10 @@ class SemanticIndexSuite extends munit.FunSuite:
       java.nio.file.Files.write(f, s.TextDocuments(Seq(doc)).toByteArray)
       val _ = java.nio.file.Files
         .setLastModifiedTime(f, java.nio.file.attribute.FileTime.fromMillis(mtime))
+    write("old.dest", "Old#", 1000L)
     write("compile.dest", "Foo#", 2000L)
-    write("semanticDbDataDetailed.dest", "Old#", 1000L)
+    // scalafix's detailed copy is newer but must not shadow the compiler's own output
+    write("semanticDbDataDetailed.dest", "Detailed#", 3000L)
 
     val docs = SemanticIndex.fromProject(dir.toString).documents
     assertEquals(docs.map(_.uri), Vector("src/Foo.scala"))

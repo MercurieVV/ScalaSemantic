@@ -91,8 +91,13 @@ object RefactorMetrics:
       else Nil
     }
 
+  /** Main sources of the product modules only. Fixtures, docs and examples (`docExamples`,
+    * `mdoc-docs`) stay out of the graph and the clone scan, so the metrics don't depend on which of
+    * those modules happen to be compiled (after `clean`, mdoc-docs exists only as scalafix's
+    * SemanticDB copy).
+    */
   private def isMainDoc(doc: scala.meta.internal.semanticdb.TextDocument): Boolean =
-    doc.uri.contains("/src/main/")
+    productModules.exists(m => doc.uri.startsWith(s"$m/src/main/"))
 
   /** Class/object-level `var`s, from SemanticDB: non-local VAR symbols (setters `x_=` excluded). */
   private def memberVars(index: SemanticIndex): Int =

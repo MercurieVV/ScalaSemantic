@@ -158,16 +158,26 @@ object SemanticIndex:
     val files = roots.filter(Files.exists(_)).flatMap(findSemanticdb)
     val loaded = files.flatMap { f =>
       try
-        val written = Files.getLastModifiedTime(f).toMillis
-        s.TextDocuments.parseFrom(Files.readAllBytes(f)).documents.map(_ -> written)
+        val rank =
+          Files.getLastModifiedTime(f).toMillis - (if isDetailedCopy(f) then Long.MaxValue / 2
+                                                   else 0L)
+        s.TextDocuments.parseFrom(Files.readAllBytes(f)).documents.map(_ -> rank)
       catch case _: IOException => Nil
     }
     new SemanticIndex(newestPerUri(loaded))
 
+  /** Mill's scalafix task re-emits SemanticDB with extra detail (synthetics) under
+    * `semanticDbDataDetailed.dest`. It is a side copy: the compiler's own output must win over it,
+    * or the index would change depending on whether `fix` happened to run last.
+    */
+  private def isDetailedCopy(f: Path): Boolean =
+    f.iterator.asScala.exists(_.toString == "semanticDbDataDetailed.dest")
+
   /** One document per source uri. A build can hold several SemanticDB copies of one source (Mill's
     * scalafix task writes `semanticDbDataDetailed.dest` next to `compile.dest`); loading every copy
-    * would count each symbol, occurrence and clone once per copy. The most recently written copy
-    * wins; on a tie the first one found is kept. Document order follows first appearance.
+    * would count each symbol, occurrence and clone once per copy. The copy with the highest rank
+    * wins: the most recently written one, with scalafix side copies ranked below every compiler
+    * copy; on a tie the first one found is kept. Document order follows first appearance.
     */
   private[semanticdb] def newestPerUri(
       loaded: Seq[(s.TextDocument, Long)]
