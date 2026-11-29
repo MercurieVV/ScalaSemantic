@@ -188,3 +188,9 @@ These have not been decided. None of them was applied.
 - (e) ArchitectureSuite "no main file > 600 lines".
 - (f) ArchitectureSuite clones test (cloneGroups ≤ 1, crossModuleClones 0).
 - Proposal: stop counting objects/companions as concrete types in `mainSequenceDistance`.
+
+## Gate decisions (2026-11-29, after this summary was written)
+The pending gate items above were decided by the user: a, b, c, e, f and g were approved, and d (no io.circe in analysis) was rejected. Commits 3ef27e4 (gates) and d9a8626 (ratchet re-baseline).
+- Counters count code only: nulls 20 → 12, throws 4 → 2, tries 21 (unchanged). The M11 rows above used the old comment-including definition.
+- Abstractness ignores objects: launcher D 0.818 → 0.0, wire 0.419 → 0.400; others unchanged. core is still 1.0.
+- ArchitectureSuite now has 17 tests, including no forbidden module edges, the mcp boundary scan over SemanticDB occurrences, max 600 lines per file, and the clone limits.
