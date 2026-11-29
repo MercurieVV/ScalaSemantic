@@ -1,7 +1,7 @@
 package com.github.mercurievv.scalasemantic.testing
 
 import com.github.mercurievv.scalasemantic.analysis.PureKernels
-import com.github.mercurievv.scalasemantic.analysis.graph.GraphMetrics
+import com.github.mercurievv.scalasemantic.analysis.structure.GraphMetrics
 import com.github.mercurievv.scalasemantic.model.MethodSignature
 import com.github.mercurievv.scalasemantic.wire.ModelCodecs.given
 import io.circe.Decoder

@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.analysis
 
+import com.github.mercurievv.scalasemantic.analysis.source.SourceSentinel
 import org.scalacheck.Gen
 import org.scalacheck.Prop.forAll
 

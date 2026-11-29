@@ -46,7 +46,9 @@ class AnalyzerCorePropertySuite extends munit.ScalaCheckSuite:
 
   private def analyzer(symbols: s.SymbolInformation*): Analyzer =
     Analyzer(
-      SemanticIndex(Vector(s.TextDocument(uri = "x.scala", symbols = symbols.toVector)))
+      AnalysisContext(
+        SemanticIndex(Vector(s.TextDocument(uri = "x.scala", symbols = symbols.toVector)))
+      )
     )
 
   private def tpe(v: String) = TypeSymbol.from(v).fold(fail(_), identity)
@@ -79,7 +81,7 @@ class AnalyzerCorePropertySuite extends munit.ScalaCheckSuite:
           "f",
           s.MethodSignature(None, Seq(s.Scope(hardlinks = params.toVector)), IntT)
         )
-      val lists = analyzer(m).methodSignature(method(s"${P}C#f().")).get.parameterLists
+      val lists = analyzer(m).symbols.methodSignature(method(s"${P}C#f().")).get.parameterLists
       // A method with one parameter list always yields exactly one ParameterList result.
       lists.map(_.isImplicit) == List(flags.nonEmpty && flags.forall(identity))
     }
@@ -110,7 +112,7 @@ class AnalyzerCorePropertySuite extends munit.ScalaCheckSuite:
   ):
     forAll(Gen.chooseNum(0, 5)) { n =>
       val givens = (0 until n).map(i => givenObj(s"${P}show$i.", s"show$i"))
-      val r = analyzer((showCls +: givens)*).resolveImplicits(tpe(s"${P}Show#"))
+      val r = analyzer((showCls +: givens)*).implicits.resolveImplicits(tpe(s"${P}Show#"))
       r.candidates.size == n && (r.chosen.isDefined == (n == 1))
     }
 
@@ -166,7 +168,7 @@ class AnalyzerCorePropertySuite extends munit.ScalaCheckSuite:
       Gen.oneOf("callees", "callers")
     ) { case ((n, edges), rootOffset, depth, direction) =>
       val rootIdx = rootOffset % n
-      val az = Analyzer(SemanticIndex(Vector(callGraphDoc(n, edges))))
+      val az = Analyzer(AnalysisContext(SemanticIndex(Vector(callGraphDoc(n, edges)))))
       val reverseEdges: Map[Int, Set[Int]] =
         (0 until n)
           .map(j => j -> (0 until n).filter(edges.getOrElse(_, Set.empty).contains(j)).toSet)
@@ -184,7 +186,7 @@ class AnalyzerCorePropertySuite extends munit.ScalaCheckSuite:
         actualChildren == expectedChildren &&
         node.children.forall(c => checkNode(c, depthSoFar + 1, ancestors + idx))
 
-      val h = az.callHierarchy(method(methSym(rootIdx)), positiveInt(depth), direction)
+      val h = az.callGraph.callHierarchy(method(methSym(rootIdx)), positiveInt(depth), direction)
       checkNode(h.root, 0, Set.empty)
     }
 

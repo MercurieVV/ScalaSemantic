@@ -1,5 +1,7 @@
 package com.github.mercurievv.scalasemantic.analysis
 
+import com.github.mercurievv.scalasemantic.analysis.source.SourceDiff
+
 class SourceDiffSuite extends munit.FunSuite:
 
   private def lines(s: String): IndexedSeq[String] = s.split("\n", -1).toIndexedSeq

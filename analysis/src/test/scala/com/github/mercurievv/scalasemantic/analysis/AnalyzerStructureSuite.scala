@@ -9,8 +9,8 @@ import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
   */
 class AnalyzerStructureSuite extends munit.FunSuite:
 
-  private val az = Analyzer(SemanticIndex.fromProject("."))
-  private val structure = az.structure()
+  private val az = Analyzer(AnalysisContext(SemanticIndex.fromProject(".")))
+  private val structure = az.structure.structure()
   private def module(m: String) =
     structure.modules
       .find(_.module == m)

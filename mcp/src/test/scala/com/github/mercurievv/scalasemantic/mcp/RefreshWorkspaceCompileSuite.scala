@@ -1,6 +1,8 @@
 package com.github.mercurievv.scalasemantic.mcp
 
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
+import com.github.mercurievv.scalasemantic.mcp.workspace.WorkspaceTools
 
 import java.nio.file.Files
 import java.nio.file.Path
@@ -18,13 +20,13 @@ class RefreshWorkspaceCompileSuite extends munit.FunSuite:
 
   test("detectCompileCommand is None for a directory with no recognized build") {
     val root = tempProject("ss-compile-none")
-    assertEquals(Mcp.detectCompileCommand(root), None)
+    assertEquals(WorkspaceTools.detectCompileCommand(root), None)
   }
 
   test("detectCompileCommand picks mill when build.mill is present") {
     val root = tempProject("ss-compile-mill")
     Files.writeString(root.resolve("build.mill"), "")
-    assertEquals(Mcp.detectCompileCommand(root), Some(Seq("mill", "__.compile")))
+    assertEquals(WorkspaceTools.detectCompileCommand(root), Some(Seq("mill", "__.compile")))
   }
 
   test("detectCompileCommand prefers an executable ./mill wrapper when one exists") {
@@ -33,34 +35,40 @@ class RefreshWorkspaceCompileSuite extends munit.FunSuite:
     val wrapper = root.resolve("mill")
     Files.writeString(wrapper, "#!/bin/sh\nexit 0\n")
     val _ = wrapper.toFile.nn.setExecutable(true)
-    assertEquals(Mcp.detectCompileCommand(root), Some(Seq("./mill", "__.compile")))
+    assertEquals(WorkspaceTools.detectCompileCommand(root), Some(Seq("./mill", "__.compile")))
   }
 
   test("detectCompileCommand picks sbt when a .sbt file is present") {
     val root = tempProject("ss-compile-sbt")
     Files.writeString(root.resolve("build.sbt"), "")
-    assertEquals(Mcp.detectCompileCommand(root), Some(Seq("sbt", "compile", "Test/compile")))
+    assertEquals(
+      WorkspaceTools.detectCompileCommand(root),
+      Some(Seq("sbt", "compile", "Test/compile"))
+    )
   }
 
   test("detectCompileCommand picks scala-cli when only project.scala is present") {
     val root = tempProject("ss-compile-scalacli")
     Files.writeString(root.resolve("project.scala"), "//> using scala \"3.8.4\"\n")
     assertEquals(
-      Mcp.detectCompileCommand(root),
+      WorkspaceTools.detectCompileCommand(root),
       Some(Seq("scala-cli", "compile", ".", "--test"))
     )
   }
 
   test("runCompile reports a clear error when no build is detected, without throwing") {
     val root = tempProject("ss-compile-run-none")
-    val result = Mcp.runCompile(root, _ => ())
+    val result = WorkspaceTools.runCompile(root, _ => ())
     result match
       case Left(msg)  => assert(msg.contains("could not detect a build"), msg)
       case Right(out) => fail(s"expected Left, got Right($out)")
   }
 
   test("refresh_workspace advertises the compile parameter in its schema") {
-    val tool = Mcp.refreshWorkspaceTool(_ => ())
+    val tool = McpServer
+      .workspaceTools(_ => ())
+      .find(_.name == "refresh_workspace")
+      .getOrElse(fail("no refresh_workspace"))
     val props = tool.inputSchema("properties")
     assert(props.obj.contains("compile"), props.toString)
     assertEquals(props("compile")("type").str, "boolean")
@@ -68,9 +76,12 @@ class RefreshWorkspaceCompileSuite extends munit.FunSuite:
 
   test("refresh_workspace(compile=true) surfaces the compile failure without crashing the tool") {
     val root = tempProject("ss-compile-tool-none")
-    val tool = Mcp.refreshWorkspaceTool(_ => ())
+    val tool = McpServer
+      .workspaceTools(_ => ())
+      .find(_.name == "refresh_workspace")
+      .getOrElse(fail("no refresh_workspace"))
     val result = tool.run(
-      J.obj("path" -> root.toString, "compile" -> true)
+      TestJson.obj("path" -> root.toString, "compile" -> true)
     )
     assert(result("compileError").str.contains("could not detect a build"), result.toString)
     // the rebuild still ran despite the compile step failing

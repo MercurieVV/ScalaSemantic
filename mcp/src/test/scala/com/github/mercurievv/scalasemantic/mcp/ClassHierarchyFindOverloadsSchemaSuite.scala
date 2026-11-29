@@ -1,7 +1,9 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import com.github.mercurievv.scalasemantic.wire.api.*
 import io.circe.Json
@@ -16,10 +18,11 @@ import java.nio.file.Paths
 class ClassHierarchyFindOverloadsSchemaSuite extends munit.FunSuite:
 
   private val root: Path = Paths.get(".")
-  private val tools: List[Tool] = Mcp.toolsFor(Analyzer(SemanticIndex.fromProject(".")), root)
+  private val tools: List[Tool] =
+    McpServer.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
   private def tool(name: String): Tool = tools.find(_.name == name).getOrElse(fail(s"no $name"))
-  private def call(name: String, args: (String, J.V)*): Json =
-    tool(name).run(J.obj(args*))
+  private def call(name: String, args: (String, TestJson.V)*): Json =
+    tool(name).run(TestJson.obj(args*))
   private def schemaOf(name: String): Json =
     tool(name).outputSchema.getOrElse(fail(s"$name has no outputSchema"))
   private def conforms(name: String, res: Json): Unit =
@@ -45,8 +48,8 @@ class ClassHierarchyFindOverloadsSchemaSuite extends munit.FunSuite:
       s("oneOf").arr.toList.map(_("required").arr.toList.map(_.str).toSet).toSet,
       Set(Set("symbol", "name"), Set("symbol", "found"), Set("candidates", "note"))
     )
-    assert(!J.write(s).contains("$ref"))
-    println(s"class_hierarchy outputSchema: ${J.write(s).length} chars")
+    assert(!TestJson.write(s).contains("$ref"))
+    println(s"class_hierarchy outputSchema: ${TestJson.write(s).length} chars")
 
   test("class_hierarchy: default answer lists parents and known subtypes as display names"):
     val res = call("class_hierarchy", "symbol" -> Lookup)
@@ -64,7 +67,7 @@ class ClassHierarchyFindOverloadsSchemaSuite extends munit.FunSuite:
     conforms("class_hierarchy", res)
 
   test("class_hierarchy: `include` trims sections"):
-    val res = call("class_hierarchy", "symbol" -> Lookup, "include" -> J.arr("parents"))
+    val res = call("class_hierarchy", "symbol" -> Lookup, "include" -> TestJson.arr("parents"))
     assert(res.obj.contains("parents") && !res.obj.contains("knownSubtypes"))
     assert(!res.obj.contains("linearization"))
     conforms("class_hierarchy", res)
@@ -83,7 +86,7 @@ class ClassHierarchyFindOverloadsSchemaSuite extends munit.FunSuite:
   // ---- find_overloads ----------------------------------------------------------------------
 
   private val Overloaded =
-    "com/github/mercurievv/scalasemantic/mcp/McpToolsSupport.argIdentifier()."
+    "com/github/mercurievv/scalasemantic/wire/api/SourceViewResult.from()."
 
   test("find_overloads: oneOf schema; required = name + overloads for the result"):
     val s = schemaOf("find_overloads")
@@ -91,11 +94,11 @@ class ClassHierarchyFindOverloadsSchemaSuite extends munit.FunSuite:
       s("oneOf").arr.toList
         .exists(_("required").arr.toList.map(_.str).toSet == Set("name", "overloads"))
     )
-    println(s"find_overloads outputSchema: ${J.write(s).length} chars")
+    println(s"find_overloads outputSchema: ${TestJson.write(s).length} chars")
 
   test("find_overloads: lists every overload as a rendered signature"):
     val res = call("find_overloads", "symbol" -> Overloaded)
-    assertEquals(res("name").str, "argIdentifier")
+    assertEquals(res("name").str, "from")
     assert(res("overloads").arr.size >= 2)
     assert(res.obj.keySet.subsetOf(Set("name", "overloads", "inheritedOverloads")))
     conforms("find_overloads", res)
@@ -109,7 +112,7 @@ class ClassHierarchyFindOverloadsSchemaSuite extends munit.FunSuite:
     conforms("find_overloads", missing)
     val many = call(
       "find_overloads",
-      "symbol" -> "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/Mcp.scala"
+      "symbol" -> "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/ServerState.scala"
     )
     assert(many("candidates").arr.size > 1 && many("note").str.nonEmpty)
     conforms("find_overloads", many)

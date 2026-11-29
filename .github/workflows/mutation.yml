@@ -41,7 +41,7 @@
 #   `McpSuite`'s `munitTimeout` to 120s.
 # - `McpSuite` no longer runs the two presentation-compiler-backed tests (moved to `McpPcSuite`,
 #   which `--test-filter McpSuite` never touches), keeping per-mutant test execution cheap.
-# It's still heavy: 700+ mutants recompiled in-process against McpTools.scala is legitimately slow
+# It's still heavy: 700+ mutants recompiled in-process against the mcp tool files is legitimately slow
 # (~20-30 min) and memory-hungry — this predates the Mill migration entirely (see
 # docs/research/stryker4s-alert-strategy.md #4 "Implementation note from #133": the old sbt CI
 # already needed `SBT_OPTS=-Xmx4G` for the same reason). The `Run Stryker4s modules` step below sets

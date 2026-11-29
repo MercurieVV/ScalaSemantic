@@ -1,7 +1,10 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.analysis.source.Digests
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import io.circe.Json
 
@@ -20,17 +23,17 @@ class AnnotatedSourceStaleSuite extends munit.FunSuite:
   private val Source = "object Foo:\n  def bar = 1\n"
 
   private def md5Of(text: String): String =
-    McpToolsSupport.md5Hex(text.getBytes(java.nio.charset.StandardCharsets.UTF_8).nn)
+    Digests.md5Hex(text.getBytes(java.nio.charset.StandardCharsets.UTF_8).nn)
 
   private def setup(onDisk: String, compiledFrom: Option[String]): (Path, Json) =
     val root = Files.createTempDirectory("ss-stale").nn
     val _ = Files.writeString(root.resolve(Uri), onDisk)
     val docs = compiledFrom.map(t => s.TextDocument(uri = Uri, md5 = md5Of(t))).toVector
-    val tools = Mcp.toolsFor(Analyzer(SemanticIndex(docs)), root)
+    val tools = McpServer.toolsFor(Analyzer(AnalysisContext(SemanticIndex(docs))), root)
     val res = tools
       .find(_.name == "annotated_source")
       .getOrElse(fail("no annotated_source"))
-      .run(J.obj("uri" -> Uri))
+      .run(TestJson.obj("uri" -> Uri))
     (root, res)
 
   test("a file matching the digest the index recorded is not stale"):

@@ -11,9 +11,9 @@ import stainless.lang.*
   * https://github.com/epfl-lara/stainless/releases/tag/v0.9.9.3) over THIS file directly — there is
   * no separate mirror. The functions here are the exact code that runs in production; their
   * `require`/`ensuring` contracts are formally discharged rather than re-stated on a copy that
-  * could drift. The collection-bearing callers ([[graph.GraphMetrics]], [[AnalyzerHelpers]]) can't
-  * be extracted by the standalone tool (it doesn't model `.iterator`/`.view`/`.groupBy`), so the
-  * verifiable logic is pulled down to here and the callers delegate.
+  * could drift. The collection-bearing callers ([[graph.GraphMetrics]], [[symbols.SymbolQueries]])
+  * can't be extracted by the standalone tool (it doesn't model `.iterator`/`.view`/`.groupBy`), so
+  * the verifiable logic is pulled down to here and the callers delegate.
   *
   * Verified members: [[instability]], [[pageRankBase]], [[rangeContains]], [[rangeSpan]],
   * [[nextLevel]] (the `rangeSpan` nonlinear multiplication-overflow VC times out under the bundled
@@ -70,7 +70,7 @@ object PureKernels:
   /** Whether a 0-based `(line, character)` position falls inside the half-open range
     * `[(startLine, startChar), (endLine, endChar))` — inclusive of the start, exclusive of the end.
     * The range fields are passed as primitives so the function is collection-free;
-    * [[AnalyzerHelpers.rangeContains]] is the thin `s.Range` adapter that calls this.
+    * [[symbols.SymbolQueries.rangeContains]] is the thin `s.Range` adapter that calls this.
     *
     * Verified contract:
     *   - *Precondition*: the range is well-formed (`start <= end`, both non-negative) and the
@@ -103,7 +103,7 @@ object PureKernels:
   /** A range's span as a single sortable key: lines dominate (×10000), columns break ties. Used by
     * `typeAtPosition` to pick the most specific (smallest-span) occurrence covering a position, so
     * the key MUST stay non-negative — a negative span from overflow would make `minByOption` prefer
-    * a bogus occurrence. [[AnalyzerHelpers.rangeSpan]] is the thin `s.Range` adapter.
+    * a bogus occurrence. [[symbols.SymbolQueries.rangeSpan]] is the thin `s.Range` adapter.
     *
     * Computed in `Long`: the original `Int` form `(endLine - startLine) * 10000 + (endChar -
     * startChar)` is UNSOUND — Stainless finds a concrete `Addition overflow` counter-example that

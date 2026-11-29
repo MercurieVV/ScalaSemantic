@@ -34,6 +34,11 @@ object SymbolKind:
   /** The kind for a SemanticDB enum name (`_.kind.toString`), falling back to [[Unknown]]. */
   def from(raw: String): SymbolKind = values.find(_.value == raw).getOrElse(Unknown)
 
+  /** The kinds that name a type (a symbol whose descriptor ends in `#`): what a tool wanting a type
+    * accepts, and what a symbol of these kinds is described as.
+    */
+  val TypeKinds: Set[SymbolKind] = Set(Class, Trait, Interface, Type, TypeParameter)
+
 /** A point in a source file. */
 case class Position(line: Int, character: Int)
 
@@ -45,6 +50,48 @@ case class Location(uri: String, range: Range)
 
 /** A reference to a symbol: its SemanticDB string, human name, and kind (e.g. CLASS, METHOD). */
 case class SymbolRef(symbol: String, displayName: String, kind: SymbolKind)
+
+/** Why a tool's symbol argument did not resolve to exactly one symbol of the kind the tool wants.
+  */
+enum ResolutionError:
+
+  /** Nothing in the index answers `query`. */
+  case NotFound(query: String)
+
+  /** `query` named a file that defines several symbols of the wanted kind, the `candidates`. */
+  case Ambiguous(query: String, candidates: List[SymbolRef])
+
+  /** `query` named a file that defines no symbol of the wanted kind. */
+  case NoneDefined(query: String)
+
+  /** `symbol` exists but is a `actual` where `wanted` (a phrase, e.g. `"a type"`) is needed. */
+  case WrongKind(symbol: String, wanted: String, actual: SymbolKind)
+
+  /** `uri` is an existing file that neither the index nor the presentation compiler can outline. */
+  case FileNotIndexed(uri: String)
+
+object ResolutionError:
+
+  /** The human-readable reason. A query that parses as a SemanticDB symbol was looked up as one;
+    * any other unresolved query was neither a symbol nor an existing file.
+    */
+  def message(e: ResolutionError): String = e match
+    case NotFound(query) =>
+      if InputTypes.SemanticDbSymbol.from(query).isRight then s"symbol not found in index: $query"
+      else s"not a symbol or an existing file: $query"
+    case Ambiguous(query, _) => s"several symbols defined in: $query; re-call with one symbol"
+    case NoneDefined(query)  => s"no matching symbol defined in: $query"
+    case WrongKind(symbol, wanted, actual) => s"symbol is ${phrase(actual)}, not $wanted: $symbol"
+    case FileNotIndexed(uri)               => s"file not indexed: $uri"
+
+  /** How a symbol of `kind` is described in a [[ResolutionError.WrongKind]] message. */
+  def phrase(kind: SymbolKind): String =
+    if SymbolKind.TypeKinds.contains(kind) then "a type"
+    else if MethodKinds.contains(kind) then "a method"
+    else "a term (a val/var/object)"
+
+  private val MethodKinds: Set[SymbolKind] =
+    Set(SymbolKind.Method, SymbolKind.Constructor, SymbolKind.Macro)
 
 // --- find-usages ------------------------------------------------------------
 

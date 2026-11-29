@@ -31,7 +31,7 @@ class AnalyzerPcSuite extends munit.FunSuite:
   override def afterAll(): Unit = backend.close()
 
   // Empty disk index: everything the queries below see comes from the PC overlay alone.
-  private val az = new Analyzer(new SemanticIndex(Vector.empty), Some(backend))
+  private val az = Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend)))
 
   private def meth(value: String): MethodSymbol =
     MethodSymbol.from(value).fold(fail(_), identity)
@@ -45,30 +45,34 @@ class AnalyzerPcSuite extends munit.FunSuite:
     ScalaIdentifier.from(value).fold(fail(_), identity)
 
   test("withBuffer is a no-op without a PC backend") {
-    val plain = new Analyzer(new SemanticIndex(Vector.empty))
-    assert(plain.withBuffer(uri, source).findSymbol("Dog").isEmpty)
+    val plain = Analyzer(AnalysisContext(new SemanticIndex(Vector.empty)))
+    assert(plain.withBuffer(uri, source).symbols.findSymbol("Dog").isEmpty)
   }
 
   test("method_signature resolves on an uncompiled buffer via the PC overlay") {
     val live = az.withBuffer(uri, source)
-    val bark = live.findSymbol("bark").headOption.getOrElse(fail("bark not found in overlay"))
-    val sig = live.methodSignature(meth(bark.symbol)).getOrElse(fail("no signature for bark"))
+    val bark =
+      live.symbols.findSymbol("bark").headOption.getOrElse(fail("bark not found in overlay"))
+    val sig =
+      live.symbols.methodSignature(meth(bark.symbol)).getOrElse(fail("no signature for bark"))
     assertEquals(sig.returnType, "Int")
     assert(sig.rendered.contains("loud: Boolean"), sig.rendered)
   }
 
   test("withBuffer routes the PC backend by document uri") {
     val routedUris = java.util.concurrent.atomic.AtomicReference[List[String]](Nil)
-    val routed = new Analyzer(
-      new SemanticIndex(Vector.empty),
-      pcSelector = Some(docUri =>
-        val _ = routedUris.updateAndGet(docUri :: _)
-        Some(backend)
+    val routed = Analyzer(
+      AnalysisContext(
+        new SemanticIndex(Vector.empty),
+        pcSelector = Some(docUri =>
+          val _ = routedUris.updateAndGet(docUri :: _)
+          Some(backend)
+        )
       )
     )
 
     val live = routed.withBuffer(uri, source, "module-a/src/main/scala/Dog.scala")
-    assert(live.findSymbol("Dog").nonEmpty, "routed backend must still overlay the buffer")
+    assert(live.symbols.findSymbol("Dog").nonEmpty, "routed backend must still overlay the buffer")
     assertEquals(routedUris.get, List("module-a/src/main/scala/Dog.scala"))
   }
 
@@ -76,7 +80,9 @@ class AnalyzerPcSuite extends munit.FunSuite:
     val live = az.withBuffer(uri, source)
     // Line 3 (0-based), the `bark` definition occurrence: `  def bark(...)`.
     val at =
-      live.typeAtPosition(doc(uri.toString), pos(3, 6)).getOrElse(fail("nothing at bark position"))
+      live.symbols
+        .typeAtPosition(doc(uri.toString), pos(3, 6))
+        .getOrElse(fail("nothing at bark position"))
     assertEquals(at.displayName, "bark")
     assertEquals(at.tpe, "Int")
   }
@@ -99,7 +105,7 @@ class AnalyzerPcSuite extends munit.FunSuite:
   test("extractMethodPlan derives params (free vars), returns (live-out), and the call site") {
     val live = az.bufferOnly(calcFile.toUri, calc, "Calc.scala").getOrElse(fail("no PC backend"))
     // Select lines 5..6 (`val b = a * 2` and `val c = b + a`); end is exclusive at (7, 0).
-    val p = live
+    val p = live.plans
       .extractMethodPlan(doc("Calc.scala"), range(5, 0, 7, 0), id("compute"))
       .getOrElse(fail("expected an extract plan"))
     // `a` is read inside but defined above the selection → a parameter.
@@ -121,15 +127,19 @@ class AnalyzerPcSuite extends munit.FunSuite:
       "  def bark(loud: Boolean): Int = 1\n  def fetch(): String = \"ball\""
     )
     val pcOnly = az.bufferOnly(uri, edited, "Dog.scala").getOrElse(fail("no PC backend"))
-    val top = pcOnly.outline(doc("Dog.scala")).getOrElse(fail("no outline for the buffer"))
+    val top = pcOnly.source.outline(doc("Dog.scala")).getOrElse(fail("no outline for the buffer"))
     val dog = top.find(_.name == "Dog").getOrElse(fail(s"no Dog in ${top.map(_.name)}"))
     assert(dog.children.exists(_.name == "fetch"), dog.children.map(_.name).toString)
-    assertEquals(az.outline(doc("Dog.scala")), None, "the disk index has nothing for this file")
+    assertEquals(
+      az.source.outline(doc("Dog.scala")),
+      None,
+      "the disk index has nothing for this file"
+    )
   }
 
   test("outlineFiltered narrows an uncompiled buffer to one declaration plus its context") {
     val pcOnly = az.bufferOnly(uri, source, "Dog.scala").getOrElse(fail("no PC backend"))
-    val top = pcOnly
+    val top = pcOnly.source
       .outlineFiltered(doc("Dog.scala"), query = Some("bark"))
       .getOrElse(fail("no outline for the buffer"))
     assertEquals(top.map(_.name), List("Dog"), "the enclosing class is kept as context")
@@ -142,13 +152,16 @@ class AnalyzerPcSuite extends munit.FunSuite:
       uri = "Other.scala",
       symbols = Seq(s.SymbolInformation(symbol = "demo/Other#", displayName = "Other"))
     )
-    val withDisk = new Analyzer(new SemanticIndex(Vector(diskDoc)), Some(backend))
+    val withDisk = Analyzer(AnalysisContext(new SemanticIndex(Vector(diskDoc)), Some(backend)))
 
     val pcOnly = withDisk.bufferOnly(uri, source, "Dog.scala").getOrElse(fail("no PC backend"))
-    assert(pcOnly.findSymbol("Dog").nonEmpty, "PC-only must see the buffer")
-    assert(pcOnly.findSymbol("Other").isEmpty, "PC-only must NOT consult the disk index")
+    assert(pcOnly.symbols.findSymbol("Dog").nonEmpty, "PC-only must see the buffer")
+    assert(pcOnly.symbols.findSymbol("Other").isEmpty, "PC-only must NOT consult the disk index")
 
     val overlaid = withDisk.withBuffer(uri, source, "Dog.scala")
-    assert(overlaid.findSymbol("Dog").nonEmpty, "overlay sees the buffer")
-    assert(overlaid.findSymbol("Other").nonEmpty, "overlay keeps the rest of the disk index")
+    assert(overlaid.symbols.findSymbol("Dog").nonEmpty, "overlay sees the buffer")
+    assert(
+      overlaid.symbols.findSymbol("Other").nonEmpty,
+      "overlay keeps the rest of the disk index"
+    )
   }

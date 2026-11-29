@@ -9,7 +9,7 @@ import io.circe.syntax.*
 import java.nio.file.Files
 import java.nio.file.Paths
 
-/** Golden-value test for [[Analyzer.findUsages]] on the `Animal` fixture trait.
+/** Golden-value test for [[symbols.SymbolService.findUsages]] on the `Animal` fixture trait.
   *
   * The test serialises the live result to indented JSON and compares it against a committed
   * reference file. This catches regressions where analyzer output changes silently.
@@ -23,7 +23,7 @@ import java.nio.file.Paths
   */
 class AnalyzerGoldenSuite extends munit.FunSuite:
 
-  private val az = Analyzer(SemanticIndex.fromProject("."))
+  private val az = Analyzer(AnalysisContext(SemanticIndex.fromProject(".")))
   private val Animal = "com/github/mercurievv/scalasemantic/fixtures/Animal#"
 
   private val goldenPath = Paths.get(
@@ -32,7 +32,7 @@ class AnalyzerGoldenSuite extends munit.FunSuite:
 
   test("findUsages for Animal matches golden reference"):
     val sym = SemanticDbSymbol.from(Animal).fold(fail(_), identity)
-    val result = az.findUsages(sym)
+    val result = az.symbols.findUsages(sym)
     val actual = Printer.spaces2.copy(colonLeft = "").print(result.asJson)
 
     if Files.exists(goldenPath) then

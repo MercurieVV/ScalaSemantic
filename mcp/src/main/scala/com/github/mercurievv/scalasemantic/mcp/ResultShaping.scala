@@ -1,7 +1,7 @@
 package com.github.mercurievv.scalasemantic.mcp
 
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import io.circe.Json
+import io.circe.JsonObject
 
 /** Per-call shaping of any tool's result, for callers that only need part of a large answer.
   *
@@ -35,14 +35,17 @@ object ResultShaping:
   )
 
   def specOf(tool: Tool, args: Json): Spec =
-    val hasOwnLimit = tool.inputSchema.obj.get("properties").exists(_.obj.contains("limit"))
+    val hasOwnLimit = tool.inputSchema.asObject
+      .flatMap(_("properties"))
+      .flatMap(_.asObject)
+      .exists(_.contains("limit"))
+    val a = args.asObject.getOrElse(JsonObject.empty)
     Spec(
       limit =
         if hasOwnLimit then None
-        else args.obj.get("limit").flatMap(_.numOpt).map(_.toInt).filter(_ > 0),
-      countOnly = args.obj.get("countOnly").flatMap(_.boolOpt).contains(true),
-      fields = args.obj
-        .get("fields")
+        else a("limit").flatMap(_.asNumber).map(_.toDouble.toInt).filter(_ > 0),
+      countOnly = a("countOnly").flatMap(_.asBoolean).contains(true),
+      fields = a("fields")
         .flatMap(_.asArray)
         .map(_.toList.flatMap(_.asString))
         .filter(_.nonEmpty)
@@ -51,7 +54,7 @@ object ResultShaping:
   def shape(spec: Spec, result: Json): Json = result.asObject match
     case Some(o) if !spec.isNoop =>
       val projected = spec.fields.fold(o.toList)(project(o.toList, _))
-      J.objOf(
+      Json.fromFields(
         if spec.countOnly then countOnly(projected)
         else spec.limit.fold(projected)(limitTo(projected, _))
       )
@@ -77,23 +80,23 @@ object ResultShaping:
       _ => v,
       _ => v,
       _ => v,
-      items => J.arrOf(items.toList.map(projectValue(_, sub))),
-      o => J.objOf(project(o.toList, sub))
+      items => Json.fromValues(items.map(projectValue(_, sub))),
+      o => Json.fromFields(project(o.toList, sub))
     )
 
   // ---- countOnly / limit -------------------------------------------------------------------
 
   private def countOnly(fields: Fields): Fields =
-    val counts = fields.flatMap((k, v) => v.asArray.map(a => k -> J.num(a.size)))
+    val counts = fields.flatMap((k, v) => v.asArray.map(a => k -> Json.fromInt(a.size)))
     val rest = fields.filterNot((_, v) => v.isArray)
     rest ++ withKey("counts", counts)
 
   private def limitTo(fields: Fields, n: Int): Fields =
     val truncated =
-      fields.flatMap((k, v) => v.asArray.filter(_.size > n).map(a => k -> J.num(a.size)))
+      fields.flatMap((k, v) => v.asArray.filter(_.size > n).map(a => k -> Json.fromInt(a.size)))
     val capped = fields.map: (k, v) =>
-      v.asArray.filter(_.size > n).fold(k -> v)(a => k -> J.arrOf(a.take(n)))
+      v.asArray.filter(_.size > n).fold(k -> v)(a => k -> Json.fromValues(a.take(n)))
     capped ++ withKey("truncated", truncated)
 
   private def withKey(key: String, entries: Fields): Fields =
-    if entries.isEmpty then Nil else List(key -> (J.objOf(entries): Json))
+    if entries.isEmpty then Nil else List(key -> Json.fromFields(entries))

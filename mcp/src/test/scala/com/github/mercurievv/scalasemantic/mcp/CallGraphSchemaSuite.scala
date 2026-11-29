@@ -1,7 +1,9 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import com.github.mercurievv.scalasemantic.wire.api.*
 import io.circe.Json
@@ -15,30 +17,31 @@ import java.nio.file.Paths
 class CallGraphSchemaSuite extends munit.FunSuite:
 
   private val root: Path = Paths.get(".")
-  private val tools: List[Tool] = Mcp.toolsFor(Analyzer(SemanticIndex.fromProject(".")), root)
+  private val tools: List[Tool] =
+    McpServer.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
   private def tool(name: String): Tool = tools.find(_.name == name).getOrElse(fail(s"no $name"))
-  private def call(name: String, args: (String, J.V)*): Json =
-    tool(name).run(J.obj(args*))
+  private def call(name: String, args: (String, TestJson.V)*): Json =
+    tool(name).run(TestJson.obj(args*))
   private def schemaOf(name: String): Json =
     tool(name).outputSchema.getOrElse(fail(s"$name has no outputSchema"))
   private def conforms(name: String, res: Json): Unit =
     assertEquals(SchemaConformance.violations(schemaOf(name), res), Nil)
 
   private val Pkg = "com/github/mercurievv/scalasemantic/mcp/"
-  private val Caller = Pkg + "TypedTool.withArgs()." // calls McpToolsSupport.tool directly
-  private val Callee = Pkg + "McpToolsSupport.tool()."
+  private val Caller = Pkg + "TypedTool.of()." // calls TypedTool.encode directly
+  private val Callee = Pkg + "TypedTool.encode()."
 
   // ---- call_path ---------------------------------------------------------------------------
 
   test("call_path: schema requires from/to/reachable; path and edges optional"):
     val s = schemaOf("call_path")
     assertEquals(s("required").arr.toList.map(_.str).toSet, Set("from", "to", "reachable"))
-    println(s"call_path outputSchema: ${J.write(s).length} chars")
+    println(s"call_path outputSchema: ${TestJson.write(s).length} chars")
 
   test("call_path: a direct call is reachable, with the path (edges only when detailed)"):
     val res = call("call_path", "from" -> Caller, "to" -> Callee)
     assertEquals(res("reachable").bool, true)
-    assertEquals(res("path").arr.toList.map(_.str), List("withArgs", "tool"))
+    assertEquals(res("path").arr.toList.map(_.str), List("of", "encode"))
     assert(!res.obj.contains("edges"))
     conforms("call_path", res)
     val detailed = call("call_path", "from" -> Caller, "to" -> Callee, "detailed" -> true)
@@ -60,7 +63,7 @@ class CallGraphSchemaSuite extends munit.FunSuite:
       s("$defs")("CallNodeOut")("properties")("children")("items")("$ref").str,
       "#/$defs/CallNodeOut"
     )
-    println(s"method_call_hierarchy outputSchema: ${J.write(s).length} chars")
+    println(s"method_call_hierarchy outputSchema: ${TestJson.write(s).length} chars")
 
   test("method_call_hierarchy: callees tree nests and conforms"):
     val res = call("method_call_hierarchy", "symbol" -> Caller, "depth" -> 2)
@@ -82,7 +85,7 @@ class CallGraphSchemaSuite extends munit.FunSuite:
     assertEquals(s("required").arr.toList.map(_.str).toSet, Set("type", "steps"))
     assertEquals(s("properties")("resolved")("$ref").str, "#/$defs/ImplicitTreeOut")
     assert(s("$defs").obj.contains("ImplicitTreeOut"))
-    println(s"trace_implicit_chain outputSchema: ${J.write(s).length} chars")
+    println(s"trace_implicit_chain outputSchema: ${TestJson.write(s).length} chars")
 
   test("trace_implicit_chain: steps list the givens producing a type"):
     val res = call("trace_implicit_chain", "type" -> "io/circe/Encoder#")

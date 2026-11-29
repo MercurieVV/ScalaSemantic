@@ -14,7 +14,7 @@ current migration.
 - **munit integration:** `munit-scalacheck` extends the test framework already used across the
   repository, so properties run with the same sbt test workflow and reporting as example tests.
 - **Generator ergonomics:** ScalaCheck `Gen` is already used in `ModelsPropertySuite`,
-  `AnalyzerHelpersPropertySuite`, `GraphMetricsPropertySuite`, and `InputTypesSuite`, giving later
+  `SharedHelpersPropertySuite`, `GraphMetricsPropertySuite`, and `InputTypesSuite`, giving later
   conversions local examples to copy.
 - **Scala 3 support:** the current dependency set compiles and runs on the repository's Scala 3
   line, with no extra build-tool or runner integration.

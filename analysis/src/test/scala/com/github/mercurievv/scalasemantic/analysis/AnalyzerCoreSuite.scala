@@ -71,9 +71,11 @@ class AnalyzerCoreSuite extends munit.FunSuite:
 
   private def analyzer(symbols: s.SymbolInformation*)(occs: s.SymbolOccurrence*): Analyzer =
     Analyzer(
-      SemanticIndex(
-        Vector(
-          s.TextDocument(uri = "x.scala", symbols = symbols.toVector, occurrences = occs.toVector)
+      AnalysisContext(
+        SemanticIndex(
+          Vector(
+            s.TextDocument(uri = "x.scala", symbols = symbols.toVector, occurrences = occs.toVector)
+          )
         )
       )
     )
@@ -83,17 +85,17 @@ class AnalyzerCoreSuite extends munit.FunSuite:
 
   test("classHierarchy: parents, full linearization, known subtypes"):
     val az = analyzer(animalCls, dogCls, puppyCls, greetM, barkM)()
-    val h = az.classHierarchy(tpe(s"${P}Puppy#")).getOrElse(fail("no hierarchy"))
+    val h = az.symbols.classHierarchy(tpe(s"${P}Puppy#")).getOrElse(fail("no hierarchy"))
     assertEquals(h.parents.map(_.displayName), List("Dog"))
     assertEquals(h.linearization.map(_.displayName), List("Dog", "Animal", "Object"))
     assertEquals(
-      az.classHierarchy(tpe(s"${P}Animal#")).get.knownSubtypes.map(_.displayName),
+      az.symbols.classHierarchy(tpe(s"${P}Animal#")).get.knownSubtypes.map(_.displayName),
       List("Dog")
     )
 
   test("members: declared on the type, inherited from the linearization"):
     val az = analyzer(animalCls, dogCls, puppyCls, greetM, barkM)()
-    val m = az.members(tpe(s"${P}Dog#")).getOrElse(fail("no members"))
+    val m = az.symbols.members(tpe(s"${P}Dog#")).getOrElse(fail("no members"))
     assertEquals(m.declared.map(_.displayName), List("barkM"))
     assertEquals(m.inherited.map(_.displayName), List("greetM"))
 
@@ -120,15 +122,15 @@ class AnalyzerCoreSuite extends munit.FunSuite:
     )
     val az = analyzer(all, none, mixed)()
     assertEquals(
-      az.methodSignature(method(s"${P}C#a().")).get.parameterLists.map(_.isImplicit),
+      az.symbols.methodSignature(method(s"${P}C#a().")).get.parameterLists.map(_.isImplicit),
       List(true)
     )
     assertEquals(
-      az.methodSignature(method(s"${P}C#b().")).get.parameterLists.map(_.isImplicit),
+      az.symbols.methodSignature(method(s"${P}C#b().")).get.parameterLists.map(_.isImplicit),
       List(false)
     )
     assertEquals(
-      az.methodSignature(method(s"${P}C#c().")).get.parameterLists.map(_.isImplicit),
+      az.symbols.methodSignature(method(s"${P}C#c().")).get.parameterLists.map(_.isImplicit),
       List(false)
     )
 
@@ -140,7 +142,7 @@ class AnalyzerCoreSuite extends munit.FunSuite:
     val get0 = methodSig(s"${P}Box#get().", "get", Nil) // same owner, different name
     val otherPut = methodSig("com/y/Other#put().", "put", Nil) // same name, different owner
     val az = analyzer(put0, put1, get0, otherPut)()
-    val o = az.findOverloads(method(s"${P}Box#put()."))
+    val o = az.symbols.findOverloads(method(s"${P}Box#put()."))
     assertEquals(o.name, "put")
     assertEquals(o.overloads.map(_.symbol), List(s"${P}Box#put().", s"${P}Box#put(+1)."))
     assert(o.overloads.forall(_.displayName == "put"))
@@ -159,7 +161,7 @@ class AnalyzerCoreSuite extends munit.FunSuite:
 
   test("resolveImplicits: candidate is not from an explicit import; chosen iff unique"):
     val one = analyzer(showCls, givenObj(s"${P}intShow.", "intShow"))()
-    val r = one.resolveImplicits(tpe(s"${P}Show#"))
+    val r = one.implicits.resolveImplicits(tpe(s"${P}Show#"))
     assertEquals(r.candidates.map(_.target.displayName), List("intShow"))
     assert(!r.candidates.head.fromExplicitImport, "synthesized, not an explicit import")
     assertEquals(r.chosen.map(_.displayName), Some("intShow"))
@@ -168,7 +170,7 @@ class AnalyzerCoreSuite extends munit.FunSuite:
       givenObj(s"${P}intShow.", "intShow"),
       givenObj(s"${P}listShow.", "listShow")
     )()
-    assertEquals(two.resolveImplicits(tpe(s"${P}Show#")).chosen, None)
+    assertEquals(two.implicits.resolveImplicits(tpe(s"${P}Show#")).chosen, None)
 
   // --- call-path BFS --------------------------------------------------------
 
@@ -184,15 +186,15 @@ class AnalyzerCoreSuite extends munit.FunSuite:
       occ(s"${P}M#c().", REFERENCE, 3),
       occ(s"${P}M#c().", DEFINITION, 4)
     )
-    val p = az.callPath(method(s"${P}M#a()."), method(s"${P}M#c()."))
+    val p = az.callGraph.callPath(method(s"${P}M#a()."), method(s"${P}M#c()."))
     assertEquals(p.path.map(_.displayName), List("a", "b", "c"))
     assertEquals(
       p.edges.map(e => e.from.displayName -> e.to.displayName),
       List("a" -> "b", "b" -> "c")
     )
-    val self = az.callPath(method(s"${P}M#a()."), method(s"${P}M#a()."))
+    val self = az.callGraph.callPath(method(s"${P}M#a()."), method(s"${P}M#a()."))
     assertEquals(self.path.map(_.displayName), List("a"))
-    val unreachable = az.callPath(method(s"${P}M#c()."), method(s"${P}M#a()."))
+    val unreachable = az.callGraph.callPath(method(s"${P}M#c()."), method(s"${P}M#a()."))
     assertEquals(unreachable.path, Nil)
 
   // --- call hierarchy -------------------------------------------------------
@@ -209,6 +211,6 @@ class AnalyzerCoreSuite extends munit.FunSuite:
     val a = meth(s"${P}M#a().", "a")
     val b = meth(s"${P}M#b().", "b")
     val az = analyzer(a, b)(occ(s"${P}M#a().", DEFINITION, 0), occ(s"${P}M#b().", REFERENCE, 1))
-    val h = az.callHierarchy(method(s"${P}M#a()."), positiveInt(2), "callees")
+    val h = az.callGraph.callHierarchy(method(s"${P}M#a()."), positiveInt(2), "callees")
     assertEquals(h.direction, "callees")
     assertEquals(h.depth, 2)

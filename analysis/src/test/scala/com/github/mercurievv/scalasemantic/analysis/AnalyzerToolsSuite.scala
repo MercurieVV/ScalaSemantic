@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.analysis
 
+import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.model.InputTypes.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
@@ -63,8 +64,8 @@ class AnalyzerToolsSuite extends munit.FunSuite:
       occ("o/C#v.", DEF, 2, 2, 2, 3),
       occ("o/C#`<init>`().", DEF, 0, 0, 0, 1) // excluded by name
     )
-    val az = Analyzer(index(doc("o.scala", symbols, occs)))
-    val top = az.outline(docUri("o.scala")).getOrElse(fail("not indexed"))
+    val az = Analyzer(AnalysisContext(index(doc("o.scala", symbols, occs))))
+    val top = az.source.outline(docUri("o.scala")).getOrElse(fail("not indexed"))
     assertEquals(top.map(_.symbol), List("o/C#"), "one top-level type, <init> excluded")
     val kids = top.head.children
     assertEquals(kids.map(_.name), List("m", "v"), "members nested and ordered by line")
@@ -91,14 +92,14 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     )
     index(doc("n.scala", symbols, occs))
 
-  private val nestedAz = Analyzer(nestedIdx)
+  private val nestedAz = Analyzer(AnalysisContext(nestedIdx))
   private val nestedUri = docUri("n.scala")
 
   test("outlineFiltered with no filters is the full outline"):
-    assertEquals(nestedAz.outlineFiltered(nestedUri), nestedAz.outline(nestedUri))
+    assertEquals(nestedAz.source.outlineFiltered(nestedUri), nestedAz.source.outline(nestedUri))
 
   test("outlineFiltered query keeps the match and its enclosing scopes as context"):
-    val top = nestedAz
+    val top = nestedAz.source
       .outlineFiltered(nestedUri, query = Some("inner"))
       .getOrElse(fail("not indexed"))
     assertEquals(top.map(_.name), List("Outer"), "the enclosing type is kept as context")
@@ -106,41 +107,41 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     assertEquals(top.head.children.head.children.map(_.name), List("deep"), "match keeps subtree")
 
   test("outlineFiltered includeParents=false returns matches as roots"):
-    val top = nestedAz
+    val top = nestedAz.source
       .outlineFiltered(nestedUri, query = Some("inner"), includeParents = false)
       .getOrElse(fail("not indexed"))
     assertEquals(top.map(_.name), List("Inner"))
 
   test("outlineFiltered symbol matches one exact declaration"):
-    val top = nestedAz
+    val top = nestedAz.source
       .outlineFiltered(nestedUri, symbol = Some("n/Outer#other()."), includeParents = false)
       .getOrElse(fail("not indexed"))
     assertEquals(top.map(_.symbol), List("n/Outer#other()."))
 
   test("outlineFiltered maxDepth bounds the subtree kept below a match, not the file"):
-    val depth1 = nestedAz
+    val depth1 = nestedAz.source
       .outlineFiltered(nestedUri, query = Some("inner"), includeParents = false, maxDepth = Some(1))
       .getOrElse(fail("not indexed"))
     assertEquals(depth1.map(_.name), List("Inner"))
     assertEquals(depth1.head.children, Nil, "maxDepth=1 keeps the match alone")
     // …and on its own it is a plain depth limit over the whole file.
-    val roots = nestedAz
+    val roots = nestedAz.source
       .outlineFiltered(nestedUri, maxDepth = Some(1))
       .getOrElse(fail("not indexed"))
     assertEquals(roots.map(_.name), List("Outer"))
     assertEquals(roots.head.children, Nil)
 
   test("outlineFiltered kind keeps only declarations of that kind"):
-    val methods = nestedAz
+    val methods = nestedAz.source
       .outlineFiltered(nestedUri, kind = Some("method"), includeParents = false)
       .getOrElse(fail("not indexed"))
     assertEquals(methods.map(_.name).sorted, List("deep", "other"), "case-insensitive kind match")
 
   test("outlineFiltered returns an empty outline when nothing matches, not the whole file"):
-    assertEquals(nestedAz.outlineFiltered(nestedUri, query = Some("nosuchname")), Some(Nil))
+    assertEquals(nestedAz.source.outlineFiltered(nestedUri, query = Some("nosuchname")), Some(Nil))
 
   test("outlineFiltered of an unindexed uri stays None"):
-    assertEquals(nestedAz.outlineFiltered(docUri("missing.scala"), query = Some("x")), None)
+    assertEquals(nestedAz.source.outlineFiltered(docUri("missing.scala"), query = Some("x")), None)
 
   // ====================== product records (#286) ==============================
 
@@ -200,7 +201,7 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     )
     index(doc("p.scala", symbols, occs))
 
-  private val productHelpers = new AnalyzerHelpers(productIdx)
+  private val productHelpers = SymbolQueries(productIdx)
 
   test("relatedProductSymbols labels exactly the generated members, and nothing else"):
     assertEquals(
@@ -257,9 +258,9 @@ class AnalyzerToolsSuite extends munit.FunSuite:
     assertEquals(productHelpers.companionObjectOf("p/Plain#"), None, "no companion in the index")
 
   test("findUsages omits a related group whose symbol has no occurrences"):
-    val az = Analyzer(productIdx)
+    val az = Analyzer(AnalysisContext(productIdx))
     val sym = SemanticDbSymbol.from("p/Foo#").fold(fail(_), identity)
-    val groups = az.findUsages(sym).related
+    val groups = az.symbols.findUsages(sym).related
     assertEquals(
       groups.map(g => g.kind -> g.symbol),
       List(
@@ -291,24 +292,24 @@ class AnalyzerToolsSuite extends munit.FunSuite:
   )
 
   test("findSymbol: exact vs substring, excludes <init>/params, ranks exact>prefix>substring"):
-    val az = Analyzer(findIdx)
+    val az = Analyzer(AnalysisContext(findIdx))
     assertEquals(
-      az.findSymbol("animal", exact = true).map(_.displayName),
+      az.symbols.findSymbol("animal", exact = true).map(_.displayName),
       List("Animal", "animal"),
       "exact (case-insensitive); AnimalKind/<init>/param excluded"
     )
     assertEquals(
-      az.findSymbol("anim").map(_.displayName),
+      az.symbols.findSymbol("anim").map(_.displayName),
       List("Animal", "animal", "AnimalKind"),
       "substring, ranked exact/prefix then by length"
     )
     assertEquals(
-      az.findSymbol("animal", kind = Some("CLASS")).map(_.displayName).toSet,
+      az.symbols.findSymbol("animal", kind = Some("CLASS")).map(_.displayName).toSet,
       Set("Animal", "AnimalKind"),
       "kind filter keeps only classes"
     )
-    assertEquals(az.findSymbol("animal", limit = lim(1)).size, 1, "limit applies")
-    assert(az.findSymbol("nomatch").isEmpty)
+    assertEquals(az.symbols.findSymbol("animal", limit = lim(1)).size, 1, "limit applies")
+    assert(az.symbols.findSymbol("nomatch").isEmpty)
 
   private def lim(n: Int) = PositiveInt.from(n, "limit").fold(fail(_), identity)
 
@@ -338,10 +339,10 @@ class AnalyzerToolsSuite extends munit.FunSuite:
       Seq(si("m/other/D#", s.SymbolInformation.Kind.CLASS, "D")),
       Seq(occ("m/other/D#", DEF, 0, 0, 0, 1), occ("m/pkg/Foo#", REF, 1, 4, 1, 7))
     )
-    val az = Analyzer(index(foo, inDest, inSource, elsewhere))
+    val az = Analyzer(AnalysisContext(index(foo, inDest, inSource, elsewhere)))
     val sym = SemanticDbSymbol.from("m/pkg/Foo#").fold(fail(_), identity)
     val dest = PackageSymbol.from("m/dest/").fold(fail(_), identity)
-    val plan = az.movePlan(sym, dest)
+    val plan = az.plans.movePlan(sym, dest)
     assertEquals(plan.fromFqn, "m.pkg.Foo")
     assertEquals(plan.toFqn, "m.dest.Foo")
     // the definition is the DEFINITION occurrence, not the first reference (kills `== DEFINITION`->`!=`)
@@ -377,10 +378,11 @@ class AnalyzerToolsSuite extends munit.FunSuite:
       occ("local2", REF, 4, 8, 4, 9), // inside (not escaping)
       occ("local1", REF, 6, 4, 6, 5) // after selection -> b escapes
     )
-    val az = Analyzer(index(doc("ex.scala", symbols, occs)))
+    val az = Analyzer(AnalysisContext(index(doc("ex.scala", symbols, occs))))
     val range = SourceRange.from(2, 0, 5, 0).fold(fail(_), identity)
     val name = ScalaIdentifier.from("extracted").fold(fail(_), identity)
-    val plan = az.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
+    val plan =
+      az.plans.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
     assertEquals(plan.parameters.map(_.name), List("a"), "free var read inside")
     assertEquals(plan.returns.map(_.name), List("b"), "defined inside, read after")
     assertEquals(plan.returnType, "Int")
@@ -407,12 +409,12 @@ class AnalyzerToolsSuite extends munit.FunSuite:
       )
     )
     val occs = Seq(occ("s/A#", DEF, 0, 0, 0, 1), occ("s/B#", DEF, 1, 0, 1, 1))
-    val az = Analyzer(index(doc("s/lib.scala", symbols, occs)))
-    val byAfferent = az
+    val az = Analyzer(AnalysisContext(index(doc("s/lib.scala", symbols, occs))))
+    val byAfferent = az.structure
       .rankedStructureSymbols(StructureDimension.Combined, StructureSort.Afferent, lim(1))
       .map((sym, _) => sym.displayName)
     assertEquals(byAfferent, List("A"), "A (depended on) ranks highest by afferent, limit 1")
-    val byEfferent = az
+    val byEfferent = az.structure
       .rankedStructureSymbols(StructureDimension.Combined, StructureSort.Efferent, lim(1))
       .map((sym, _) => sym.displayName)
     assertEquals(byEfferent, List("B"), "B (depends on A) ranks highest by efferent")
@@ -428,9 +430,10 @@ class AnalyzerToolsSuite extends munit.FunSuite:
       occ("t/T#", REF, 1, 0, 1, 9), // wide span
       occ("t/T#m().", REF, 1, 2, 1, 3) // narrow span over the same point
     )
-    val az = Analyzer(index(doc("t.scala", symbols, occs)))
+    val az = Analyzer(AnalysisContext(index(doc("t.scala", symbols, occs))))
     val pos = SourcePosition.from(1, 2).fold(fail(_), identity)
-    val at = az.typeAtPosition(docUri("t.scala"), pos).getOrElse(fail("nothing at position"))
+    val at =
+      az.symbols.typeAtPosition(docUri("t.scala"), pos).getOrElse(fail("nothing at position"))
     assertEquals(at.symbol, "t/T#m().", "the tighter range wins")
     assertEquals(at.displayName, "m")
 
@@ -456,56 +459,64 @@ class AnalyzerToolsSuite extends munit.FunSuite:
   test(
     "enclosingDefinitionRange anchors to the enclosing def, not the callee referenced at the position"
   ):
-    val az = Analyzer(enclosingIdx)
+    val az = Analyzer(AnalysisContext(enclosingIdx))
     // position sits on the `m2` REFERENCE inside m1's body, not on m2's own definition
     val pos = SourcePosition.from(2, 5).fold(fail(_), identity)
     val (sym, range) =
-      az.enclosingDefinitionRange(docUri("o.scala"), pos).getOrElse(fail("no enclosing def"))
+      az.source.enclosingDefinitionRange(docUri("o.scala"), pos).getOrElse(fail("no enclosing def"))
     assertEquals(sym, "o/O#m1().", "anchors to the enclosing m1, not the referenced m2")
     assertEquals(range.startLine, 1)
     assertEquals(range.endLine, 3, "span runs up to the next sibling (m2)")
 
   test("enclosingDefinitionRange resolves directly when the position IS a definition"):
-    val az = Analyzer(enclosingIdx)
+    val az = Analyzer(AnalysisContext(enclosingIdx))
     val pos = SourcePosition.from(3, 2).fold(fail(_), identity)
     val (sym, _) =
-      az.enclosingDefinitionRange(docUri("o.scala"), pos).getOrElse(fail("no enclosing def"))
+      az.source.enclosingDefinitionRange(docUri("o.scala"), pos).getOrElse(fail("no enclosing def"))
     assertEquals(sym, "o/O#m2().")
 
   test("enclosingDefinitionRange returns None before any declaration (no enclosing def)"):
-    val az = Analyzer(enclosingIdx)
+    val az = Analyzer(AnalysisContext(enclosingIdx))
     val pos = SourcePosition.from(0, 0).fold(fail(_), identity)
     // line 0 is O's own opening line, which DOES enclose position 0 — use a document with no
     // occurrences at all to hit the genuine "nothing encloses this" case.
-    val empty = Analyzer(index(doc("empty.scala", Nil, Nil)))
-    assertEquals(empty.enclosingDefinitionRange(docUri("empty.scala"), pos), None)
-    assert(az.enclosingDefinitionRange(docUri("o.scala"), pos).isDefined, "line 0 is inside O")
+    val empty = Analyzer(AnalysisContext(index(doc("empty.scala", Nil, Nil))))
+    assertEquals(empty.source.enclosingDefinitionRange(docUri("empty.scala"), pos), None)
+    assert(
+      az.source.enclosingDefinitionRange(docUri("o.scala"), pos).isDefined,
+      "line 0 is inside O"
+    )
 
   // ===================== find-symbol: ranking & exclusions ====================
 
   test("findSymbol ranks exact > prefix > substring, excludes empty-named and <init>"):
     val az = Analyzer(
-      index(
-        doc(
-          "r.scala",
-          Seq(
-            si("r/cat#", s.SymbolInformation.Kind.CLASS, "cat"), // exact
-            si("r/category#", s.SymbolInformation.Kind.CLASS, "category"), // prefix
-            si("r/scat#", s.SymbolInformation.Kind.CLASS, "scat"), // substring
-            si("r/empty#", s.SymbolInformation.Kind.CLASS, ""), // empty display -> excluded
-            si("r/Z#`<init>`().", s.SymbolInformation.Kind.METHOD, "<init>") // excluded by name
-          ),
-          Nil
+      AnalysisContext(
+        index(
+          doc(
+            "r.scala",
+            Seq(
+              si("r/cat#", s.SymbolInformation.Kind.CLASS, "cat"), // exact
+              si("r/category#", s.SymbolInformation.Kind.CLASS, "category"), // prefix
+              si("r/scat#", s.SymbolInformation.Kind.CLASS, "scat"), // substring
+              si("r/empty#", s.SymbolInformation.Kind.CLASS, ""), // empty display -> excluded
+              si("r/Z#`<init>`().", s.SymbolInformation.Kind.METHOD, "<init>") // excluded by name
+            ),
+            Nil
+          )
         )
       )
     )
     assertEquals(
-      az.findSymbol("cat").map(_.displayName),
+      az.symbols.findSymbol("cat").map(_.displayName),
       List("cat", "category", "scat"),
       "exact first, then prefix, then substring — not by length alone"
     )
-    assert(az.findSymbol("init").isEmpty, "<init> excluded by name even when it matches")
-    assert(!az.findSymbol("").map(_.displayName).contains(""), "empty display name excluded")
+    assert(az.symbols.findSymbol("init").isEmpty, "<init> excluded by name even when it matches")
+    assert(
+      !az.symbols.findSymbol("").map(_.displayName).contains(""),
+      "empty display name excluded"
+    )
 
   // ============== extract-method-plan: return arities & range-less ============
 
@@ -521,10 +532,12 @@ class AnalyzerToolsSuite extends munit.FunSuite:
       occ("local0", DEF, 3, 4, 3, 5), // inside
       occ("local0", REF, 3, 8, 3, 9) // inside
     )
-    val az = Analyzer(index(doc("ex.scala", Seq(exMethod, exLocal("local0", "a")), occs)))
+    val az =
+      Analyzer(AnalysisContext(index(doc("ex.scala", Seq(exMethod, exLocal("local0", "a")), occs))))
     val range = SourceRange.from(2, 0, 5, 0).fold(fail(_), identity)
     val name = ScalaIdentifier.from("ex0").fold(fail(_), identity)
-    val plan = az.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
+    val plan =
+      az.plans.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
     assertEquals(plan.parameters, Nil)
     assertEquals(plan.returns, Nil)
     assertEquals(plan.returnType, "Unit")
@@ -544,10 +557,11 @@ class AnalyzerToolsSuite extends munit.FunSuite:
       occ("local1", REF, 6, 4, 6, 5), // after -> b escapes
       occ("local2", REF, 7, 4, 7, 5) // after -> c escapes
     )
-    val az = Analyzer(index(doc("ex.scala", symbols, occs)))
+    val az = Analyzer(AnalysisContext(index(doc("ex.scala", symbols, occs))))
     val range = SourceRange.from(2, 0, 5, 0).fold(fail(_), identity)
     val name = ScalaIdentifier.from("ex2").fold(fail(_), identity)
-    val plan = az.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
+    val plan =
+      az.plans.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
     assertEquals(plan.parameters.map(_.name), List("a"))
     assertEquals(plan.returns.map(_.name), List("b", "c"))
     assertEquals(plan.returnType, "(Int, Int)")
@@ -568,10 +582,11 @@ class AnalyzerToolsSuite extends munit.FunSuite:
       occ("local0", REF, 3, 4, 3, 5), // inside -> a
       occ("local1", REF, 3, 8, 3, 9) // inside -> b
     )
-    val az = Analyzer(index(doc("ex.scala", symbols, occs)))
+    val az = Analyzer(AnalysisContext(index(doc("ex.scala", symbols, occs))))
     val range = SourceRange.from(2, 0, 5, 0).fold(fail(_), identity)
     val name = ScalaIdentifier.from("exp").fold(fail(_), identity)
-    val plan = az.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
+    val plan =
+      az.plans.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
     assertEquals(plan.signature, "def exp(a: Int, b: Int): Unit")
     assertEquals(plan.call, "exp(a, b)")
 
@@ -590,10 +605,11 @@ class AnalyzerToolsSuite extends munit.FunSuite:
       occ("local0", DEF, 3, 4, 3, 5),
       occ("local0", REF, 3, 8, 3, 9)
     )
-    val az = Analyzer(index(doc("ex.scala", symbols, occs)))
+    val az = Analyzer(AnalysisContext(index(doc("ex.scala", symbols, occs))))
     val range = SourceRange.from(2, 0, 5, 0).fold(fail(_), identity)
     val name = ScalaIdentifier.from("exe").fold(fail(_), identity)
-    val plan = az.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
+    val plan =
+      az.plans.extractMethodPlan(docUri("ex.scala"), range, name).getOrElse(fail("not indexed"))
     assertEquals(plan.enclosingMethod, None, "a range-less method def cannot enclose the selection")
 
   // ==================== ranked structure symbols: path filter =================
@@ -615,17 +631,19 @@ class AnalyzerToolsSuite extends munit.FunSuite:
       )
     )
     val az = Analyzer(
-      index(
-        doc("core/a.scala", Seq(symbols(0)), Seq(occ("core/A#", DEF, 0, 0, 0, 1))),
-        doc("app/b.scala", Seq(symbols(1)), Seq(occ("app/B#", DEF, 0, 0, 0, 1)))
+      AnalysisContext(
+        index(
+          doc("core/a.scala", Seq(symbols(0)), Seq(occ("core/A#", DEF, 0, 0, 0, 1))),
+          doc("app/b.scala", Seq(symbols(1)), Seq(occ("app/B#", DEF, 0, 0, 0, 1)))
+        )
       )
     )
-    val all = az
+    val all = az.structure
       .rankedStructureSymbols(StructureDimension.Combined, StructureSort.Afferent, lim(10))
       .map((sym, _) => sym.module)
       .toSet
     assertEquals(all, Set("core", "app"), "no filter keeps both modules")
-    val coreOnly = az
+    val coreOnly = az.structure
       .rankedStructureSymbols(
         StructureDimension.Combined,
         StructureSort.Afferent,
@@ -677,9 +695,9 @@ class AnalyzerToolsSuite extends munit.FunSuite:
       givenDef("ic/showFromEq().", "showFromEq", "ic/Show#", "ic/Eq#"), // Show needs Eq
       givenObj("ic/eqInst.", "eqInst", "ic/Eq#") // Eq provided
     )
-    val az = Analyzer(index(doc("ic.scala", symbols, Nil)))
+    val az = Analyzer(AnalysisContext(index(doc("ic.scala", symbols, Nil))))
     val sym = TypeSymbol.from("ic/Show#").fold(fail(_), identity)
-    val chain = az.traceImplicitChain(sym)
+    val chain = az.implicits.traceImplicitChain(sym)
     assertEquals(chain.queryType, "ic/Show#")
     assert(chain.steps.exists(_.target.displayName == "showFromEq"), chain.steps.toString)
     assert(chain.steps.exists(_.target.displayName == "eqInst"), "transitive Eq given reached")
@@ -727,10 +745,13 @@ class AnalyzerToolsSuite extends munit.FunSuite:
       givenObj("tc/Show.intShow.", "intShow", tapp("tc/Show#", tref("scala/Int#"))),
       listShow
     )
-    val az = Analyzer(index(doc("tc.scala", symbols, Nil)))
+    val az = Analyzer(AnalysisContext(index(doc("tc.scala", symbols, Nil))))
     val sym = TypeSymbol.from("tc/Show#").fold(fail(_), identity)
     val resolved =
-      az.traceImplicitChain(sym, Some("Show[List[Int]]")).resolved.getOrElse(fail("no tree"))
+      az.implicits
+        .traceImplicitChain(sym, Some("Show[List[Int]]"))
+        .resolved
+        .getOrElse(fail("no tree"))
     assertEquals(resolved.chosen.map(_.displayName), Some("listShow"))
     assertEquals(resolved.children.map(_.targetType), List("Show[Int]"))
     assertEquals(resolved.children.head.chosen.map(_.displayName), Some("intShow"))
@@ -756,9 +777,10 @@ class AnalyzerToolsSuite extends munit.FunSuite:
       givenObj("tc/Show.intShow1.", "intShow1"),
       givenObj("tc/Show.intShow2.", "intShow2")
     )
-    val az = Analyzer(index(doc("amb.scala", symbols, Nil)))
+    val az = Analyzer(AnalysisContext(index(doc("amb.scala", symbols, Nil))))
     val sym = TypeSymbol.from("tc/Show#").fold(fail(_), identity)
-    val resolved = az.traceImplicitChain(sym, Some("Show[Int]")).resolved.getOrElse(fail("no tree"))
+    val resolved =
+      az.implicits.traceImplicitChain(sym, Some("Show[Int]")).resolved.getOrElse(fail("no tree"))
     assert(resolved.ambiguous)
     assertEquals(resolved.chosen, None)
     assertEquals(resolved.candidates.map(_.target.displayName).toSet, Set("intShow1", "intShow2"))
@@ -798,9 +820,10 @@ class AnalyzerToolsSuite extends munit.FunSuite:
       givenDef("cy/showFromEq().", "showFromEq", showInt, eqInt),
       givenDef("cy/eqFromShow().", "eqFromShow", eqInt, showInt)
     )
-    val az = Analyzer(index(doc("cycle.scala", symbols, Nil)))
+    val az = Analyzer(AnalysisContext(index(doc("cycle.scala", symbols, Nil))))
     val sym = TypeSymbol.from("cy/Show#").fold(fail(_), identity)
-    val resolved = az.traceImplicitChain(sym, Some("Show[Int]")).resolved.getOrElse(fail("no tree"))
+    val resolved =
+      az.implicits.traceImplicitChain(sym, Some("Show[Int]")).resolved.getOrElse(fail("no tree"))
     assertEquals(resolved.chosen.map(_.displayName), Some("showFromEq"))
     val eqNode = resolved.children.headOption.getOrElse(fail("missing Eq dependency"))
     assertEquals(eqNode.chosen.map(_.displayName), Some("eqFromShow"))

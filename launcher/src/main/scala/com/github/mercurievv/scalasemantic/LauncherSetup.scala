@@ -244,7 +244,7 @@ private[scalasemantic] object LauncherSetup:
         .getOrElse("3.8.4")
 
       val cpEntries = entries
-        .map(e => "        " + scalaSemanticJsonString(scalaSemanticRel(project, Path.of(e))))
+        .map(e => "        " + LauncherConfigMerge.quote(scalaSemanticRel(project, Path.of(e))))
         .mkString(",\n")
       val content =
         "{\n" +
@@ -254,7 +254,7 @@ private[scalasemantic] object LauncherSetup:
           "    {\n" +
           "      \"id\": \"root\",\n" +
           "      \"baseDir\": \".\",\n" +
-          "      \"scalaVersion\": " + scalaSemanticJsonString(scalaVersion) + ",\n" +
+          "      \"scalaVersion\": " + LauncherConfigMerge.quote(scalaVersion) + ",\n" +
           "      \"configuration\": \"Compile\",\n" +
           "      \"classpath\": [\n" +
           cpEntries + "\n" +
@@ -284,19 +284,6 @@ private[scalasemantic] object LauncherSetup:
         .asScala
         .exists(p => Files.isRegularFile(p) && p.getFileName.toString.endsWith(suffix))
     }
-
-  private def scalaSemanticJsonString(value: String): String =
-    "\"" + value.flatMap {
-      case '"'          => "\\\""
-      case '\\'         => "\\\\"
-      case '\b'         => "\\b"
-      case '\f'         => "\\f"
-      case '\n'         => "\\n"
-      case '\r'         => "\\r"
-      case '\t'         => "\\t"
-      case c if c < ' ' => "\\u%04x".format(c.toInt)
-      case c            => c.toString
-    } + "\""
 
   private def scalaSemanticRel(root: Path, file: Path): String =
     val rootPath = root.toAbsolutePath.normalize()

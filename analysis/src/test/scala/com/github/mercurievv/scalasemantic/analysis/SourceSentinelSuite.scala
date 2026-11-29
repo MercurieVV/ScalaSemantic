@@ -1,5 +1,7 @@
 package com.github.mercurievv.scalasemantic.analysis
 
+import com.github.mercurievv.scalasemantic.analysis.source.SourceSentinel
+
 class SourceSentinelSuite extends munit.FunSuite:
 
   test("inject appends a /*SEM:...:SEM*/ block to the end of the noted line, line count unchanged"):

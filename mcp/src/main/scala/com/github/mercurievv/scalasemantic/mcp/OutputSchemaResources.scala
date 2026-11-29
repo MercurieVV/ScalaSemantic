@@ -1,7 +1,9 @@
 package com.github.mercurievv.scalasemantic.mcp
 
 import com.github.mercurievv.scalasemantic.wire.api.*
+import com.github.mercurievv.scalasemantic.wire.api.AnyJson.given
 import io.circe.Json
+import io.circe.JsonObject
 
 /** Output schemas of the typed tools, served on demand instead of riding along in every
   * `tools/list`: schemas cost tokens per session, and only code that parses results (programmatic
@@ -32,25 +34,29 @@ object OutputSchemaResources:
     tools.flatMap(t => t.outputSchema.map(t.name -> _)).sortBy(_._1)
 
   def list: Json =
-    J.obj(
-      "resources" -> J.arr(
-        J.obj(
-          "uri" -> AllUri,
-          "name" -> "output-schema-all",
-          "description" -> "Output JSON Schemas of every typed tool, keyed by tool name",
-          "mimeType" -> MimeType
+    Json.obj(
+      "resources" -> Json.arr(
+        Json.obj(
+          "uri" -> Json.fromString(AllUri),
+          "name" -> Json.fromString("output-schema-all"),
+          "description" -> Json.fromString(
+            "Output JSON Schemas of every typed tool, keyed by tool name"
+          ),
+          "mimeType" -> Json.fromString(MimeType)
         )
       )
     )
 
   def templates: Json =
-    J.obj(
-      "resourceTemplates" -> J.arr(
-        J.obj(
-          "uriTemplate" -> (UriPrefix + "{tool}"),
-          "name" -> "output-schema",
-          "description" -> "Output JSON Schema of one typed tool (e.g. find_usages)",
-          "mimeType" -> MimeType
+    Json.obj(
+      "resourceTemplates" -> Json.arr(
+        Json.obj(
+          "uriTemplate" -> Json.fromString(UriPrefix + "{tool}"),
+          "name" -> Json.fromString("output-schema"),
+          "description" -> Json.fromString(
+            "Output JSON Schema of one typed tool (e.g. find_usages)"
+          ),
+          "mimeType" -> Json.fromString(MimeType)
         )
       )
     )
@@ -58,14 +64,20 @@ object OutputSchemaResources:
   /** `resources/read` result, or the JSON-RPC error message (code -32002, resource not found). */
   def read(uri: String, tools: List[Tool]): Either[String, Json] =
     text(uri, tools).map: body =>
-      J.obj(
-        "contents" -> J.arr(J.obj("uri" -> uri, "mimeType" -> MimeType, "text" -> body))
+      Json.obj(
+        "contents" -> Json.arr(
+          Json.obj(
+            "uri" -> Json.fromString(uri),
+            "mimeType" -> Json.fromString(MimeType),
+            "text" -> Json.fromString(body)
+          )
+        )
       )
 
   private def text(uri: String, tools: List[Tool]): Either[String, String] =
-    if uri == AllUri then Right(J.write(J.objOf(schemas(tools))))
+    if uri == AllUri then Right(Json.fromFields(schemas(tools)).noSpaces)
     else if uri.startsWith(UriPrefix) then
-      forTool(uri.stripPrefix(UriPrefix), tools).map(J.write(_))
+      forTool(uri.stripPrefix(UriPrefix), tools).map(_.noSpaces)
     else Left(s"Unknown resource: $uri")
 
   private def forTool(name: String, tools: List[Tool]): Either[String, Json] =
@@ -77,12 +89,18 @@ object OutputSchemaResources:
 
   /** The same data as a tool, for clients that do not support MCP resources. */
   def tool(all: List[Tool]): Tool =
-    TypedTool.withArgs[OutputSchemaArgs](
+    TypedTool.of[OutputSchemaArgs, JsonObject](
       "output_schema",
       "Output JSON Schema of typed tools; pass `tool` for one, omit for all (keyed by name). " +
         "Only needed to write code that parses results."
     ) { a =>
       a.tool match
-        case None       => J.objOf(schemas(all))
-        case Some(name) => forTool(name, all).fold(McpToolsSupport.error, identity)
+        case None       => Right(JsonObject.fromIterable(schemas(all)))
+        case Some(name) =>
+          forTool(name, all).left
+            .map(ToolFailure(_))
+            .flatMap(
+              _.asObject
+                .toRight(ToolFailure(s"Output schema for tool '$name' is not a JSON object"))
+            )
     }

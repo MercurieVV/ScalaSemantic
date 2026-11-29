@@ -1,0 +1,102 @@
+{
+  "note": "4 god files + next 8 by afferent coupling (structure, sort=afferent, main sources only, Task-1 baseline). Type-level Ca mapped to defining file; Tool/McpToolsSupport live in god files, test-only types skipped.",
+  "files": [
+    {
+      "path": "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/tools/SymbolTools.scala",
+      "module": "mcp"
+    },
+    {
+      "path": "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/Analyzer.scala",
+      "module": "analysis"
+    },
+    {
+      "path": "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/protocol/McpServer.scala",
+      "module": "mcp"
+    },
+    {
+      "path": "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/symbols/SymbolQueries.scala",
+      "module": "analysis"
+    },
+    {
+      "path": "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/protocol/JsonRpc.scala",
+      "module": "mcp"
+    },
+    {
+      "path": "core/src/main/scala/com/github/mercurievv/scalasemantic/semanticdb/SemanticIndex.scala",
+      "module": "core"
+    },
+    {
+      "path": "domain/src/main/scala/com/github/mercurievv/scalasemantic/model/Models.scala",
+      "module": "domain"
+    },
+    {
+      "path": "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/TypedTool.scala",
+      "module": "mcp"
+    },
+    {
+      "path": "domain/src/main/scala/com/github/mercurievv/scalasemantic/model/InputTypes.scala",
+      "module": "domain"
+    },
+    {
+      "path": "pc/src/main/scala/com/github/mercurievv/scalasemantic/pc/PresentationCompilerBackend.scala",
+      "module": "pc"
+    },
+    {
+      "path": "wire/src/main/scala/com/github/mercurievv/scalasemantic/wire/api/ToolArgs.scala",
+      "module": "wire"
+    },
+    {
+      "path": "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/OutputSchema.scala",
+      "module": "mcp"
+    }
+  ],
+  "modules": [
+    {
+      "name": "core",
+      "deps": []
+    },
+    {
+      "name": "pc",
+      "deps": [
+        "core"
+      ]
+    },
+    {
+      "name": "domain",
+      "deps": [
+        "core"
+      ]
+    },
+    {
+      "name": "analysis",
+      "deps": [
+        "core",
+        "pc",
+        "domain"
+      ]
+    },
+    {
+      "name": "wire",
+      "deps": [
+        "domain"
+      ]
+    },
+    {
+      "name": "mcp",
+      "deps": [
+        "analysis",
+        "wire"
+      ]
+    },
+    {
+      "name": "launcher",
+      "deps": []
+    }
+  ],
+  "phase1Successors": {
+    "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/McpTools.scala": "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/tools/SymbolTools.scala",
+    "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/Mcp.scala": "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/protocol/McpServer.scala",
+    "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/AnalyzerHelpers.scala": "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/symbols/SymbolQueries.scala",
+    "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/J.scala": "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/protocol/JsonRpc.scala"
+  }
+}

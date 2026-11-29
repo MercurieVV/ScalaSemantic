@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.analysis
 
+import com.github.mercurievv.scalasemantic.analysis.source.HoleContextMapping
 import com.github.mercurievv.scalasemantic.pc.HoleContext as H
 import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs.given
 import io.circe.syntax.*

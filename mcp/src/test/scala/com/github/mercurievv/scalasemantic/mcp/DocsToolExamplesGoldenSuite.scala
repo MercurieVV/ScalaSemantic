@@ -1,6 +1,8 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
+import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import io.circe.Json
 
@@ -30,7 +32,11 @@ class DocsToolExamplesGoldenSuite extends munit.FunSuite:
 
   private val root = Paths.get(".").toAbsolutePath.nn
   private val docExamplesClasses = Paths.get("out/docExamples/compile.dest/classes")
-  private val tools = McpTools.all(Analyzer(SemanticIndex.fromRoots(Seq(docExamplesClasses))), root)
+  private val tools =
+    ToolRegistry.all(
+      Analyzer(AnalysisContext(SemanticIndex.fromRoots(Seq(docExamplesClasses)))),
+      root
+    )
 
   private def toolByName(name: String): Tool =
     tools.find(_.name == name).getOrElse(fail(s"unknown tool: $name"))
@@ -39,7 +45,8 @@ class DocsToolExamplesGoldenSuite extends munit.FunSuite:
 
   private def assertGolden(exampleName: String, tool: String, args: Json): Unit =
     val result = toolByName(tool).run(args)
-    val actual = J.write(J.obj("tool" -> tool, "args" -> args, "result" -> result), indent = 2)
+    val actual =
+      TestJson.write(TestJson.obj("tool" -> tool, "args" -> args, "result" -> result), indent = 2)
     val goldenPath = goldenDir.resolve(s"$exampleName.json")
     if Files.exists(goldenPath) then
       val expected = Files.readString(goldenPath)
@@ -71,9 +78,9 @@ class DocsToolExamplesGoldenSuite extends munit.FunSuite:
     assertGolden(
       "literal_tokens_table",
       "literal_tokens",
-      J.obj(
-        "files" -> J.arr(
-          J.obj(
+      TestJson.obj(
+        "files" -> TestJson.arr(
+          TestJson.obj(
             "uri" -> "Notes.scala",
             "source" -> "package demo\nobject Notes:\n  val midi = Map(\"C4\" -> 60, \"D4\" -> 62)\n  def label(n: Int) = s\"note $n\"\n"
           )
@@ -85,9 +92,9 @@ class DocsToolExamplesGoldenSuite extends munit.FunSuite:
     assertGolden(
       "contract_clauses_kernel",
       "contract_clauses",
-      J.obj(
-        "files" -> J.arr(
-          J.obj(
+      TestJson.obj(
+        "files" -> TestJson.arr(
+          TestJson.obj(
             "uri" -> "PureKernels.scala",
             "source" -> "package demo\nimport stainless.lang.*\nobject PureKernels:\n  def framesToNanos(frames: Int, sampleRate: Int): Long = {\n    require(frames >= 0 && sampleRate > 0)\n    frames.toLong * 1000000000L / sampleRate\n  } ensuring (r => r >= 0)\n"
           )
@@ -96,73 +103,77 @@ class DocsToolExamplesGoldenSuite extends munit.FunSuite:
     )
 
   test("find_symbol('transform')"):
-    assertGolden("find_symbol_transform", "find_symbol", J.obj("query" -> "transform"))
+    assertGolden("find_symbol_transform", "find_symbol", TestJson.obj("query" -> "transform"))
 
   test("class_hierarchy(Processor)"):
-    assertGolden("class_hierarchy_processor", "class_hierarchy", J.obj("symbol" -> Processor))
+    assertGolden(
+      "class_hierarchy_processor",
+      "class_hierarchy",
+      TestJson.obj("symbol" -> Processor)
+    )
 
   test("find_overloads(format)"):
-    assertGolden("find_overloads_format", "find_overloads", J.obj("symbol" -> Format))
+    assertGolden("find_overloads_format", "find_overloads", TestJson.obj("symbol" -> Format))
 
   test("find_usages(transform)"):
-    assertGolden("find_usages_transform", "find_usages", J.obj("symbol" -> Transform))
+    assertGolden("find_usages_transform", "find_usages", TestJson.obj("symbol" -> Transform))
 
   test("find_usages(transform, contextLines=1)"):
     assertGolden(
       "find_usages_transform_context",
       "find_usages",
-      J.obj("symbol" -> Transform, "contextLines" -> 1)
+      TestJson.obj("symbol" -> Transform, "contextLines" -> 1)
     )
 
   test("search_text(context bound)"):
     assertGolden(
       "search_text_context_bound",
       "search_text",
-      J.obj(
+      TestJson.obj(
         "query" -> "context bound",
         "pathFilter" -> "*docexamples/Enrich.scala*"
       )
     )
 
   test("members(UpperProcessor)"):
-    assertGolden("members_upper_processor", "members", J.obj("symbol" -> UpperProcessor))
+    assertGolden("members_upper_processor", "members", TestJson.obj("symbol" -> UpperProcessor))
 
   test("call_path(pipeline -> process)"):
     assertGolden(
       "call_path_pipeline_process",
       "call_path",
-      J.obj("from" -> Pipeline, "to" -> ProcessorProcess, "detailed" -> true)
+      TestJson.obj("from" -> Pipeline, "to" -> ProcessorProcess, "detailed" -> true)
     )
 
   test("method_call_hierarchy(pipeline, callees)"):
     assertGolden(
       "method_call_hierarchy_pipeline",
       "method_call_hierarchy",
-      J.obj("symbol" -> Pipeline, "direction" -> "callees")
+      TestJson.obj("symbol" -> Pipeline, "direction" -> "callees")
     )
 
   test("value_flow(Navigate.scala:19:13)"):
     assertGolden(
       "value_flow_navigate",
       "value_flow",
-      J.obj("file" -> NavigateFile, "line" -> 19, "column" -> 13)
+      TestJson.obj("file" -> NavigateFile, "line" -> 19, "column" -> 13)
     )
 
   test("rename_plan(transform -> apply)"):
     assertGolden(
       "rename_plan_transform",
       "rename_plan",
-      J.obj("symbol" -> Transform, "newName" -> "apply")
+      TestJson.obj("symbol" -> Transform, "newName" -> "apply")
     )
 
   test("batch_rename_plan(transform, calculateTotal)"):
     assertGolden(
       "batch_rename_plan_transform_calculate_total",
       "batch_rename_plan",
-      J.obj(
-        "renames" -> J.arr(
-          J.obj("symbol" -> Transform, "newName" -> "apply"),
-          J.obj("symbol" -> CalculateTotal, "newName" -> "total")
+      TestJson.obj(
+        "renames" -> TestJson.arr(
+          TestJson.obj("symbol" -> Transform, "newName" -> "apply"),
+          TestJson.obj("symbol" -> CalculateTotal, "newName" -> "total")
         )
       )
     )
@@ -171,14 +182,14 @@ class DocsToolExamplesGoldenSuite extends munit.FunSuite:
     assertGolden(
       "move_plan_calculate_total",
       "move_plan",
-      J.obj("symbol" -> CalculateTotal, "newOwner" -> "com/example/math/")
+      TestJson.obj("symbol" -> CalculateTotal, "newOwner" -> "com/example/math/")
     )
 
   test("extract_method_plan(Refactor.scala 5:20-8:9)"):
     assertGolden(
       "extract_method_plan_refactor",
       "extract_method_plan",
-      J.obj(
+      TestJson.obj(
         "uri" -> RefactorFile,
         "startLine" -> 5,
         "startCharacter" -> 20,
@@ -188,35 +199,35 @@ class DocsToolExamplesGoldenSuite extends munit.FunSuite:
     )
 
   test("structure()"):
-    assertGolden("structure_all", "structure", J.obj())
+    assertGolden("structure_all", "structure", TestJson.obj())
 
   test("structure(graph=true)"):
-    assertGolden("structure_graph", "structure", J.obj("graph" -> true))
+    assertGolden("structure_graph", "structure", TestJson.obj("graph" -> true))
 
   test("smart_code_duplications(minSize=15)"):
     assertGolden(
       "smart_code_duplications_min15",
       "smart_code_duplications",
-      J.obj("minSize" -> 15)
+      TestJson.obj("minSize" -> 15)
     )
 
   test("smart_code_duplications(minSize=15, showSource=true)"):
     assertGolden(
       "smart_code_duplications_min15_show_source",
       "smart_code_duplications",
-      J.obj("minSize" -> 15, "showSource" -> true)
+      TestJson.obj("minSize" -> 15, "showSource" -> true)
     )
 
   test("source_ranges(Enrich.scala[28-28;49-49])"):
     assertGolden(
       "source_ranges_enrich_multi",
       "source_ranges",
-      J.obj("query" -> s"$EnrichFile[28-28;49-49]")
+      TestJson.obj("query" -> s"$EnrichFile[28-28;49-49]")
     )
 
   test("source_ranges(Enrich.scala[43-49])"):
     assertGolden(
       "source_ranges_enrich_wide",
       "source_ranges",
-      J.obj("query" -> s"$EnrichFile[43-49]")
+      TestJson.obj("query" -> s"$EnrichFile[43-49]")
     )

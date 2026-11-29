@@ -18,10 +18,8 @@ private[scalasemantic] object LauncherConfigMerge:
       val entry = jsonEntry(argv, extraFields)
       val msKey = findJsonKey(src, rootOpen + 1, rootClose, "mcpServers")
       if msKey < 0 then
-        val hadEntries = src.substring(rootOpen + 1, rootClose).trim.nonEmpty
-        val block = s"""\n  "mcpServers": {\n    ${jsonString(serverName)}: $entry\n  }"""
-        val comma = if hadEntries then "," else ""
-        src.substring(0, rootOpen + 1) + block + comma + src.substring(rootOpen + 1)
+        val block = s"""\n  "mcpServers": {\n    ${quote(serverName)}: $entry\n  }"""
+        insertMember(src, rootOpen, rootClose, block)
       else
         val objOpen = src.indexOf('{', src.indexOf(':', msKey))
         val objClose = matchBracket(src, objOpen)
@@ -30,10 +28,7 @@ private[scalasemantic] object LauncherConfigMerge:
           val vs = skipWs(src, src.indexOf(':', snKey) + 1, objClose)
           val ve = jsonValueEnd(src, vs, objClose)
           src.substring(0, vs) + entry + src.substring(ve)
-        else
-          val hadEntries = src.substring(objOpen + 1, objClose).trim.nonEmpty
-          val ins = s"""\n    ${jsonString(serverName)}: $entry${if hadEntries then "," else ""}"""
-          src.substring(0, objOpen + 1) + ins + src.substring(objOpen + 1)
+        else insertMember(src, objOpen, objClose, s"""\n    ${quote(serverName)}: $entry""")
 
   def mergeToml(existing: Option[String], serverName: String, argv: Seq[String]): String =
     val fresh = renderCodexToml(serverName, argv)
@@ -71,7 +66,7 @@ private[scalasemantic] object LauncherConfigMerge:
             lines.indexWhere(l => !l.startsWith(" ") && l.trim.nonEmpty, msIdx + 1) match
               case -1 => lines.length
               case e  => e
-          val nameLine = s"- name: ${yamlString(serverName)}"
+          val nameLine = s"- name: ${quote(serverName)}"
           val itemIdx =
             (msIdx + 1).until(blockEnd).find(i => lines.lift(i).exists(_.trim == nameLine))
           itemIdx match
@@ -93,12 +88,12 @@ private[scalasemantic] object LauncherConfigMerge:
 
   private def jsonEntry(argv: Seq[String], extraFields: Seq[(String, String)]): String =
     val (command, args) = splitArgv(argv)
-    val argsJson = args.map(jsonString).mkString("[", ", ", "]")
+    val argsJson = args.map(quote).mkString("[", ", ", "]")
     val extra = extraFields.map { case (name, value) =>
-      s",\n      ${jsonString(name)}: $value"
+      s",\n      ${quote(name)}: $value"
     }.mkString
     s"""|{
-        |      "command": ${jsonString(command)},
+        |      "command": ${quote(command)},
         |      "args": $argsJson$extra
         |    }""".stripMargin
 
@@ -109,16 +104,16 @@ private[scalasemantic] object LauncherConfigMerge:
   ): String =
     s"""|{
         |  "mcpServers": {
-        |    ${jsonString(serverName)}: ${jsonEntry(argv, extraFields)}
+        |    ${quote(serverName)}: ${jsonEntry(argv, extraFields)}
         |  }
         |}
         |""".stripMargin
 
   private def renderCodexToml(serverName: String, argv: Seq[String]): String =
     val (command, args) = splitArgv(argv)
-    val argsToml = args.map(tomlString).mkString("[", ", ", "]")
+    val argsToml = args.map(quote).mkString("[", ", ", "]")
     s"""|[mcp_servers.${tomlKey(serverName)}]
-        |command = ${tomlString(command)}
+        |command = ${quote(command)}
         |args = $argsToml
         |startup_timeout_sec = 60
         |tool_timeout_sec = 60""".stripMargin
@@ -127,9 +122,9 @@ private[scalasemantic] object LauncherConfigMerge:
     val (command, argvArgs) = splitArgv(argv)
     val args =
       if argvArgs.isEmpty then ""
-      else argvArgs.map(a => s"\n      - ${yamlString(a)}").mkString("\n    args:", "", "")
-    s"""|  - name: ${yamlString(serverName)}
-        |    command: ${yamlString(command)}$args
+      else argvArgs.map(a => s"\n      - ${quote(a)}").mkString("\n    args:", "", "")
+    s"""|  - name: ${quote(serverName)}
+        |    command: ${quote(command)}$args
         |    connectionTimeout: 60000""".stripMargin
 
   private def renderContinueYaml(serverName: String, argv: Seq[String]): String =
@@ -139,9 +134,6 @@ private[scalasemantic] object LauncherConfigMerge:
         |mcpServers:
         |${continueItem(serverName, argv)}
         |""".stripMargin
-
-  @tailrec private def skipWs(s: String, i: Int, limit: Int): Int =
-    if i < limit && s.charAt(i).isWhitespace then skipWs(s, i + 1, limit) else i
 
   private def withTrailingNewline(s: String): String =
     s.replaceAll("\\R+\\z", "") + "\n"
@@ -156,109 +148,95 @@ private[scalasemantic] object LauncherConfigMerge:
   private def jsonValueEnd(s: String, vs: Int, limit: Int): Int =
     s.charAt(vs) match
       case '{' | '[' => matchBracket(s, vs) + 1
-      case '"'       =>
-        @tailrec def str(i: Int, esc: Boolean): Int =
-          if i >= limit then limit
-          else
-            val c = s.charAt(i)
-            if esc then str(i + 1, esc = false)
-            else if c == '\\' then str(i + 1, esc = true)
-            else if c == '"' then i + 1
-            else str(i + 1, esc = false)
-        str(vs + 1, esc = false)
-      case _ =>
+      case '"'       => stringEnd(s, vs, limit)
+      case _         =>
         @tailrec def scan(i: Int): Int =
           if i < limit && s.charAt(i) != ',' && s.charAt(i) != '}' then scan(i + 1) else i
         @tailrec def back(i: Int): Int =
           if i > vs && s.charAt(i - 1).isWhitespace then back(i - 1) else i
         back(scan(vs))
 
-  // Also used by LauncherGuardHook to splice into .claude/settings.json.
+  private def tomlKey(value: String): String =
+    if value.matches("[A-Za-z0-9_-]+") then value else quote(value)
+
+  // ---- Text-level JSON editing, shared with LauncherSetup and LauncherGuardHook --------------
+  // Find a key, match a bracket, splice a member in: every byte of the user's file outside the
+  // splice is left alone, which a parse-and-reprint would not do (key order, formatting).
+
+  /** `value` as a double-quoted string literal. The escapes are the common subset of JSON strings,
+    * TOML basic strings and YAML double-quoted scalars, so one function serves all three formats.
+    * Every other control character (below U+0020, and DEL) becomes a `\uXXXX` escape: TOML forbids
+    * them raw in a basic string, and no output format should carry them invisibly.
+    */
+  def quote(value: String): String =
+    "\"" + value.flatMap {
+      case '"'                           => "\\\""
+      case '\\'                          => "\\\\"
+      case '\b'                          => "\\b"
+      case '\f'                          => "\\f"
+      case '\n'                          => "\\n"
+      case '\r'                          => "\\r"
+      case '\t'                          => "\\t"
+      case c if c < ' ' || c == '\u007f' => "\\u%04x".format(c.toInt)
+      case c                             => c.toString
+    } + "\""
+
+  /** The first index at or after `i` (below `limit`) that is not whitespace. */
+  @tailrec def skipWs(s: String, i: Int, limit: Int): Int =
+    if i < limit && s.charAt(i).isWhitespace then skipWs(s, i + 1, limit) else i
+
+  /** The index just past the closing quote of the string literal opening at `open`; `limit` when it
+    * is not closed before `limit`.
+    */
+  private def stringEnd(s: String, open: Int, limit: Int): Int =
+    @tailrec def loop(i: Int, esc: Boolean): Int =
+      if i >= limit then limit
+      else
+        val c = s.charAt(i)
+        if esc then loop(i + 1, esc = false)
+        else if c == '\\' then loop(i + 1, esc = true)
+        else if c == '"' then i + 1
+        else loop(i + 1, esc = false)
+    loop(open + 1, esc = false)
+
+  /** The index of the bracket closing the one at `openIdx`, skipping string literals; `-1` when it
+    * is never closed.
+    */
   def matchBracket(s: String, openIdx: Int): Int =
-    @tailrec def loop(i: Int, depth: Int, inStr: Boolean, esc: Boolean): Int =
+    @tailrec def loop(i: Int, depth: Int): Int =
       if i >= s.length then -1
       else
-        val c = s.charAt(i)
-        if inStr then
-          if esc then loop(i + 1, depth, inStr = true, esc = false)
-          else if c == '\\' then loop(i + 1, depth, inStr = true, esc = true)
-          else if c == '"' then loop(i + 1, depth, inStr = false, esc = false)
-          else loop(i + 1, depth, inStr = true, esc = false)
-        else
-          c match
-            case '"'       => loop(i + 1, depth, inStr = true, esc = false)
-            case '{' | '[' => loop(i + 1, depth + 1, inStr = false, esc = false)
-            case '}' | ']' =>
-              if depth - 1 == 0 then i else loop(i + 1, depth - 1, inStr = false, esc = false)
-            case _ => loop(i + 1, depth, inStr = false, esc = false)
-    loop(openIdx, 0, inStr = false, esc = false)
+        s.charAt(i) match
+          case '"'       => loop(stringEnd(s, i, s.length), depth)
+          case '{' | '[' => loop(i + 1, depth + 1)
+          case '}' | ']' => if depth - 1 == 0 then i else loop(i + 1, depth - 1)
+          case _         => loop(i + 1, depth)
+    loop(openIdx, 0)
 
-  private def colonFollows(s: String, from: Int, end: Int): Boolean =
-    val j = skipWs(s, from, end)
-    j < end && s.charAt(j) == ':'
-
+  /** The index of the opening quote of `key` as a member name directly inside `[start, end)` (not
+    * in a nested object or array); `-1` when absent.
+    */
   def findJsonKey(s: String, start: Int, end: Int, key: String): Int =
     val target = "\"" + key + "\""
-    @tailrec def loop(i: Int, depth: Int, inStr: Boolean, esc: Boolean): Int =
+    def isKeyAt(i: Int): Boolean =
+      s.regionMatches(i, target, 0, target.length) && {
+        val j = skipWs(s, i + target.length, end)
+        j < end && s.charAt(j) == ':'
+      }
+    @tailrec def loop(i: Int, depth: Int): Int =
       if i >= end then -1
       else
-        val c = s.charAt(i)
-        if inStr then
-          if esc then loop(i + 1, depth, inStr = true, esc = false)
-          else if c == '\\' then loop(i + 1, depth, inStr = true, esc = true)
-          else if c == '"' then loop(i + 1, depth, inStr = false, esc = false)
-          else loop(i + 1, depth, inStr = true, esc = false)
-        else
-          c match
-            case '"' =>
-              if depth == 0 && s.regionMatches(i, target, 0, target.length) && colonFollows(
-                  s,
-                  i + target.length,
-                  end
-                )
-              then i
-              else loop(i + 1, depth, inStr = true, esc = false)
-            case '{' | '[' => loop(i + 1, depth + 1, inStr = false, esc = false)
-            case '}' | ']' => loop(i + 1, depth - 1, inStr = false, esc = false)
-            case _         => loop(i + 1, depth, inStr = false, esc = false)
-    loop(start, 0, inStr = false, esc = false)
+        s.charAt(i) match
+          case '"' if depth == 0 && isKeyAt(i) => i
+          case '"'                             => loop(stringEnd(s, i, end), depth)
+          case '{' | '['                       => loop(i + 1, depth + 1)
+          case '}' | ']'                       => loop(i + 1, depth - 1)
+          case _                               => loop(i + 1, depth)
+    loop(start, 0)
 
-  private def tomlKey(value: String): String =
-    if value.matches("[A-Za-z0-9_-]+") then value else tomlString(value)
-
-  private def jsonString(value: String): String =
-    "\"" + value.flatMap {
-      case '"'          => "\\\""
-      case '\\'         => "\\\\"
-      case '\b'         => "\\b"
-      case '\f'         => "\\f"
-      case '\n'         => "\\n"
-      case '\r'         => "\\r"
-      case '\t'         => "\\t"
-      case c if c < ' ' => "\\u%04x".format(c.toInt)
-      case c            => c.toString
-    } + "\""
-
-  private def tomlString(value: String): String =
-    "\"" + value.flatMap {
-      case '"'  => "\\\""
-      case '\\' => "\\\\"
-      case '\b' => "\\b"
-      case '\t' => "\\t"
-      case '\n' => "\\n"
-      case '\f' => "\\f"
-      case '\r' => "\\r"
-      case c    => c.toString
-    } + "\""
-
-  private def yamlString(value: String): String =
-    "\"" + value.flatMap {
-      case '"'  => "\\\""
-      case '\\' => "\\\\"
-      case '\b' => "\\b"
-      case '\t' => "\\t"
-      case '\n' => "\\n"
-      case '\f' => "\\f"
-      case '\r' => "\\r"
-      case c    => c.toString
-    } + "\""
+  /** `src` with `member` inserted right after the bracket at `open` (closed at `close`), followed
+    * by a comma when the container already had entries.
+    */
+  def insertMember(src: String, open: Int, close: Int, member: String): String =
+    val comma = if src.substring(open + 1, close).trim.nonEmpty then "," else ""
+    src.substring(0, open + 1) + member + comma + src.substring(open + 1)

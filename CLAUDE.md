@@ -10,17 +10,33 @@ MCP server doing deep semantic analysis on Scala projects via SemanticDB — cap
 - `semanticdbEnabled := true` — project emits its own SemanticDB; analyzer dogfoods on this repo.
 
 ## Layout
-Mill modules (layer per module; `pc` and `launcher` omitted here), package base `com.github.mercurievv.scalasemantic`:
+Mill modules (layer per module; `launcher` omitted here), package base `com.github.mercurievv.scalasemantic`:
 ```
 core/      …​.semanticdb   SemanticIndex — loads/indexes *.semanticdb (no JSON, no MCP)
+pc/        …​.pc, …​.pc.classpath   presentation-compiler backend, hole context; ClasspathResolver; dependsOn core
 domain/    …​.model        plain result models + validated input types (JSON-free, engine-free); dependsOn core
-analysis/  …​.analysis      Analyzer (the query engine); dependsOn core, pc, domain
+analysis/  …​.analysis      the query engine; dependsOn core, pc, domain
+             Analyzer            service record: ctx + symbols/source/implicits/callGraph/plans/structure, no logic
+             AnalysisContext     shared index + PC context the services are built from; ProjectIndex (index loading,
+                                 coverage, fingerprint) and PcBackendPool (per-module PC backends) are the seams
+                                 mcp uses instead of touching core/pc
+             .symbols .source .implicits .callgraph .plans .structure   one *Service per tool group + pure helpers
+             .render (TypeRenderer)   PureKernels (Stainless-verified, stays pure)
 wire/      …​.wire, …​.wire.api   the API contract: tool argument + result types (api), circe codecs and tapir schemas; dependsOn domain
-mcp/       …​.mcp, Main    stdio JSON-RPC server, tool logic, entrypoint; dependsOn analysis, wire (test->test too)
+mcp/       …​.mcp, Main    stdio JSON-RPC server + tool registry, entrypoint; dependsOn analysis, wire (test->test too)
+             .protocol   McpServer (request loop, dispatch), JsonRpc (protocol types), Instructions
+             .tools      one *Tools file per analysis service + ToolRegistry (hints, ordering), ToolResults
+             .workspace  workspace-root / refresh tools
+             ServerState current workspace state (AtomicReference; becomes a Ref in Phase 2), TypedTool, BatchTool
 ```
+Allowed module edges: `pc→core`, `analysis→{core,pc,domain}`, `wire→domain`, `mcp→{analysis,wire,domain}`;
+only `Main` (composition root) reaches `core`/`pc`/`launcher` from `mcp`. Gated by `ArchitectureSuite` /
+`RefactorMetrics` against `reports/refactor-metrics/ratchet.json`.
 SemanticDB is emitted per module under `out/<module>/compile.dest/classes/META-INF/semanticdb/**`.
 Dogfood tests load `SemanticIndex.fromProject(".")` (repo root) so they see every module's output;
 unforked tests run with cwd = repo root. `mcp` test-depends on `analysis` so fixtures compile first.
+Mill leaves orphan `*.semanticdb` under `out/` for moved/deleted sources; delete them (or `./mill clean`) if dogfood
+tests see stale symbols.
 
 ## Architecture
 3 layers: **MCP stdio JSON-RPC** → **analysis engine** → **SemanticIndex**.

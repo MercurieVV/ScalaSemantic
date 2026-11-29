@@ -79,8 +79,10 @@ class AnalyzerValueFlowSuite extends munit.FunSuite:
   )
 
   private val az = Analyzer(
-    SemanticIndex(
-      Vector(s.TextDocument(uri = "run.scala", symbols = symbols, occurrences = occurrences))
+    AnalysisContext(
+      SemanticIndex(
+        Vector(s.TextDocument(uri = "run.scala", symbols = symbols, occurrences = occurrences))
+      )
     )
   )
 
@@ -91,7 +93,7 @@ class AnalyzerValueFlowSuite extends munit.FunSuite:
     PositiveInt.from(v, "depth").fold(e => fail(e), identity)
 
   test("traces value across assignment and into a renamed parameter, ending in a return"):
-    val r = az.valueFlow(sym(aSym), depth(5), stopOnTypeWidening = true)
+    val r = az.callGraph.valueFlow(sym(aSym), depth(5), stopOnTypeWidening = true)
 
     assertEquals(r.root.symbol, aSym)
     assertEquals(r.nodes.map(_.symbol).toSet, Set(aSym, bSym, nSym))
@@ -107,7 +109,7 @@ class AnalyzerValueFlowSuite extends munit.FunSuite:
     )
 
   test("depth limit truncates expansion and reports the cut node"):
-    val r = az.valueFlow(sym(aSym), depth(1), stopOnTypeWidening = true)
+    val r = az.callGraph.valueFlow(sym(aSym), depth(1), stopOnTypeWidening = true)
 
     assertEquals(r.nodes.map(_.symbol).toSet, Set(aSym, bSym))
     assertEquals(r.edges.map(e => (e.from, e.to)).toSet, Set((aSym, bSym)))
@@ -194,19 +196,21 @@ class AnalyzerValueFlowSuite extends munit.FunSuite:
   )
 
   private val azImplicit = Analyzer(
-    SemanticIndex(
-      Vector(
-        s.TextDocument(
-          uri = "run2.scala",
-          symbols = implicitSymbols,
-          occurrences = implicitOccurrences
+    AnalysisContext(
+      SemanticIndex(
+        Vector(
+          s.TextDocument(
+            uri = "run2.scala",
+            symbols = implicitSymbols,
+            occurrences = implicitOccurrences
+          )
         )
       )
     )
   )
 
   test("follows a value passed as an implicit/using arg — context bound and using-clause alike"):
-    val r = azImplicit.valueFlow(sym(evSym), depth(5), stopOnTypeWidening = true)
+    val r = azImplicit.callGraph.valueFlow(sym(evSym), depth(5), stopOnTypeWidening = true)
 
     val edges = r.edges.map(e => (e.from, e.to, e.relation)).toSet
     assert(

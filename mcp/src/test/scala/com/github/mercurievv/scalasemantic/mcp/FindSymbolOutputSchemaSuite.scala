@@ -1,7 +1,9 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import io.circe.Json
 
@@ -17,11 +19,11 @@ class FindSymbolOutputSchemaSuite extends munit.FunSuite:
 
   private val root: Path = Paths.get(".")
   private val tool: Tool =
-    Mcp
-      .toolsFor(Analyzer(SemanticIndex.fromProject(".")), root)
+    McpServer
+      .toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
       .find(_.name == "find_symbol")
       .getOrElse(fail("no find_symbol"))
-  private def call(args: (String, J.V)*): Json = tool.run(J.obj(args*))
+  private def call(args: (String, TestJson.V)*): Json = tool.run(TestJson.obj(args*))
   private val schema: Json =
     tool.outputSchema.getOrElse(fail("find_symbol has no outputSchema"))
 
@@ -34,7 +36,7 @@ class FindSymbolOutputSchemaSuite extends munit.FunSuite:
     val hit = schema("properties")("symbols")("items")
     assertEquals(hit("required").arr.map(_.str).toSet, Set("symbol", "name", "kind"))
     assert(hit("properties")("symbol")("description").str.nonEmpty)
-    assert(!J.write(schema).contains("$ref"), "schema must be self-contained")
+    assert(!TestJson.write(schema).contains("$ref"), "schema must be self-contained")
 
   test("outputSchema also allows the optional hints the server wrappers append"):
     val props = schema("properties").obj
@@ -70,14 +72,14 @@ class FindSymbolOutputSchemaSuite extends munit.FunSuite:
     ).foreach(res => assertEquals(violations(schema, res), Nil))
 
   test("schema stays small (it ships in every tools/list)"):
-    val chars = J.write(schema).length
+    val chars = TestJson.write(schema).length
     println(s"find_symbol outputSchema: $chars chars")
     assert(chars < 2000, s"outputSchema is $chars chars")
 
   private def rpc(method: String, params: Json): Json =
-    Mcp
+    McpServer
       .handle(
-        J.obj("jsonrpc" -> "2.0", "id" -> 1, "method" -> method, "params" -> params),
+        TestJson.obj("jsonrpc" -> "2.0", "id" -> 1, "method" -> method, "params" -> params),
         List(tool),
         (_, _) => (),
         structured = true
@@ -85,15 +87,15 @@ class FindSymbolOutputSchemaSuite extends munit.FunSuite:
       .getOrElse(fail(s"no response to $method"))("result")
 
   test("tools/list advertises outputSchema; tools/call returns matching structuredContent"):
-    val listed = rpc("tools/list", J.obj())("tools").arr.toList.head
+    val listed = rpc("tools/list", TestJson.obj())("tools").arr.toList.head
     assertEquals(listed("outputSchema"), schema)
     val res = rpc(
       "tools/call",
-      J.obj(
+      TestJson.obj(
         "name" -> "find_symbol",
-        "arguments" -> J.obj("query" -> "Analyzer", "limit" -> 3)
+        "arguments" -> TestJson.obj("query" -> "Analyzer", "limit" -> 3)
       )
     )
-    val text = J.read(res("content")(0)("text").str)
+    val text = TestJson.read(res("content")(0)("text").str)
     assertEquals(res("structuredContent"), text)
     assertEquals(violations(schema, res("structuredContent")), Nil)

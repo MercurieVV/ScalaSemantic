@@ -1,7 +1,9 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
+import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import io.circe.Json
 
@@ -22,8 +24,8 @@ class DocsEnrichingExamplesGoldenSuite extends munit.FunSuite:
 
   private val root = Paths.get(".").toAbsolutePath.nn
   private val docExamplesClasses = Paths.get("out/docExamples/compile.dest/classes")
-  private val az = Analyzer(SemanticIndex.fromRoots(Seq(docExamplesClasses)))
-  private val tools = McpTools.all(az, root)
+  private val az = Analyzer(AnalysisContext(SemanticIndex.fromRoots(Seq(docExamplesClasses))))
+  private val tools = ToolRegistry.all(az, root)
 
   private def toolByName(name: String): Tool =
     tools.find(_.name == name).getOrElse(fail(s"unknown tool: $name"))
@@ -42,13 +44,16 @@ class DocsEnrichingExamplesGoldenSuite extends munit.FunSuite:
     val jsonResult = sourceOpt match
       case Some(_) =>
         val entries = result.obj.toSeq.map {
-          case (k, _) if k == "source" => k -> (J.str(sourcePlaceholder): Json)
+          case (k, _) if k == "source" => k -> (TestJson.str(sourcePlaceholder): Json)
           case kv                      => kv
         }
-        J.objOf(entries)
+        TestJson.objOf(entries)
       case None => result
     val actual =
-      J.write(J.obj("tool" -> tool, "args" -> args, "result" -> jsonResult), indent = 2)
+      TestJson.write(
+        TestJson.obj("tool" -> tool, "args" -> args, "result" -> jsonResult),
+        indent = 2
+      )
     val goldenPath = goldenDir.resolve(s"$exampleName.json")
 
     sourceOpt.foreach { src =>
@@ -80,14 +85,14 @@ class DocsEnrichingExamplesGoldenSuite extends munit.FunSuite:
     assertGolden(
       "annotated_source_enrich",
       "annotated_source",
-      J.obj("uri" -> EnrichPath, "format" -> "compilable", "annotationsOnly" -> false)
+      TestJson.obj("uri" -> EnrichPath, "format" -> "compilable", "annotationsOnly" -> false)
     )
 
   test("annotated_source(Enrich.scala, sentinel=on)"):
     assertGolden(
       "annotated_source_enrich_sentinel",
       "annotated_source",
-      J.obj(
+      TestJson.obj(
         "uri" -> EnrichPath,
         "format" -> "compilable",
         "annotationsOnly" -> false,
@@ -99,7 +104,7 @@ class DocsEnrichingExamplesGoldenSuite extends munit.FunSuite:
     assertGolden(
       "annotated_source_enrich_symbols",
       "annotated_source",
-      J.obj(
+      TestJson.obj(
         "uri" -> EnrichPath,
         "format" -> "compilable",
         "annotationsOnly" -> false,
@@ -111,7 +116,7 @@ class DocsEnrichingExamplesGoldenSuite extends munit.FunSuite:
     assertGolden(
       "annotated_source_enrich_diff",
       "annotated_source",
-      J.obj(
+      TestJson.obj(
         "uri" -> EnrichPath,
         "format" -> "diff",
         "annotationsOnly" -> false,
@@ -123,7 +128,7 @@ class DocsEnrichingExamplesGoldenSuite extends munit.FunSuite:
     assertGolden(
       "annotated_source_enrich_docs_diff",
       "annotated_source",
-      J.obj(
+      TestJson.obj(
         "uri" -> EnrichPath,
         "format" -> "diff",
         "annotationsOnly" -> false,
@@ -135,7 +140,7 @@ class DocsEnrichingExamplesGoldenSuite extends munit.FunSuite:
     assertGolden(
       "annotated_source_enrich_all_diff",
       "annotated_source",
-      J.obj(
+      TestJson.obj(
         "uri" -> EnrichPath,
         "format" -> "diff",
         "annotationsOnly" -> false,
@@ -149,7 +154,7 @@ class DocsEnrichingExamplesGoldenSuite extends munit.FunSuite:
     assertGolden(
       "annotated_source_enrich_docs",
       "annotated_source",
-      J.obj(
+      TestJson.obj(
         "uri" -> EnrichPath,
         "format" -> "compilable",
         "annotationsOnly" -> false,
@@ -161,7 +166,7 @@ class DocsEnrichingExamplesGoldenSuite extends munit.FunSuite:
     assertGolden(
       "annotated_source_enrich_full",
       "annotated_source",
-      J.obj(
+      TestJson.obj(
         "uri" -> EnrichPath,
         "format" -> "compilable",
         "annotationsOnly" -> false,
@@ -170,10 +175,10 @@ class DocsEnrichingExamplesGoldenSuite extends munit.FunSuite:
     )
 
   test("method_signature(render)"):
-    assertGolden("method_signature_render", "method_signature", J.obj("symbol" -> Render))
+    assertGolden("method_signature_render", "method_signature", TestJson.obj("symbol" -> Render))
 
   test("symbol_source(render) returns just that def, not Show/the givens/anything else"):
-    val args = J.obj("symbol" -> Render, "format" -> "plain")
+    val args = TestJson.obj("symbol" -> Render, "format" -> "plain")
     val src = toolByName("symbol_source").run(args)("source").str
     assert(src.contains("def render[A: Show](a: A): String = Show[A].show(a)"), src)
     assert(!src.contains("trait Show"), src)
@@ -183,7 +188,7 @@ class DocsEnrichingExamplesGoldenSuite extends munit.FunSuite:
 
   test("symbol_source accepts a dotted FQN form of the same symbol"):
     val fqn = "com.github.mercurievv.scalasemantic.docexamples.render()"
-    val args = J.obj("symbol" -> fqn, "format" -> "plain")
+    val args = TestJson.obj("symbol" -> fqn, "format" -> "plain")
     val src = toolByName("symbol_source").run(args)("source").str
     assert(src.contains("def render[A: Show](a: A): String = Show[A].show(a)"), src)
     assertGolden("symbol_source_render_fqn", "symbol_source", args)
@@ -193,7 +198,7 @@ class DocsEnrichingExamplesGoldenSuite extends munit.FunSuite:
     // not a definition, proving the tool anchors to the ENCLOSING def rather than jumping to the
     // referenced symbol's own (unrelated) definition.
     val args =
-      J.obj("file" -> EnrichPath, "line" -> 27, "column" -> 40, "format" -> "plain")
+      TestJson.obj("file" -> EnrichPath, "line" -> 27, "column" -> 40, "format" -> "plain")
     val src = toolByName("source_around_position").run(args)("source").str
     assert(src.contains("def render[A: Show](a: A): String = Show[A].show(a)"), src)
     assert(!src.contains("trait Show"), src)
@@ -201,40 +206,40 @@ class DocsEnrichingExamplesGoldenSuite extends munit.FunSuite:
     assertGolden("source_around_position_render", "source_around_position", args)
 
   test("source_around_position falls back to a fixed window when nothing encloses the position"):
-    val args = J.obj("file" -> EnrichPath, "line" -> 0, "column" -> 0, "format" -> "plain")
+    val args = TestJson.obj("file" -> EnrichPath, "line" -> 0, "column" -> 0, "format" -> "plain")
     val r = toolByName("source_around_position").run(args)
     assert(r("legend").str.toLowerCase.contains("fallback"), r("legend").str)
 
   test("document_outline(Enrich.scala)"):
-    assertGolden("document_outline_enrich", "document_outline", J.obj("uri" -> EnrichPath))
+    assertGolden("document_outline_enrich", "document_outline", TestJson.obj("uri" -> EnrichPath))
 
   test("type_at_position(Enrich.scala:47:4)"):
     assertGolden(
       "type_at_position_enrich",
       "type_at_position",
-      J.obj("uri" -> EnrichPath, "line" -> 47, "character" -> 4)
+      TestJson.obj("uri" -> EnrichPath, "line" -> 47, "character" -> 4)
     )
 
   test("type_at_position(Enrich.scala:14:6)"):
     assertGolden(
       "type_at_position_enrich_apply",
       "type_at_position",
-      J.obj("uri" -> EnrichPath, "line" -> 14, "character" -> 6)
+      TestJson.obj("uri" -> EnrichPath, "line" -> 14, "character" -> 6)
     )
 
   test("resolve_implicits(Show)"):
-    assertGolden("resolve_implicits_show", "resolve_implicits", J.obj("type" -> ShowType))
+    assertGolden("resolve_implicits_show", "resolve_implicits", TestJson.obj("type" -> ShowType))
 
   test("trace_implicit_chain(Show)"):
     assertGolden(
       "trace_implicit_chain_show",
       "trace_implicit_chain",
-      J.obj("type" -> ShowType)
+      TestJson.obj("type" -> ShowType)
     )
 
   test("trace_implicit_chain(Show[List[Int]])"):
     assertGolden(
       "trace_implicit_chain_show_list_int",
       "trace_implicit_chain",
-      J.obj("type" -> ShowType, "appliedType" -> "Show[List[Int]]")
+      TestJson.obj("type" -> ShowType, "appliedType" -> "Show[List[Int]]")
     )

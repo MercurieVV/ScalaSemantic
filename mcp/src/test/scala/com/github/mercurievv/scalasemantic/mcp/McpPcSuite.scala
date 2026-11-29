@@ -1,7 +1,10 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
+import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
 import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import io.circe.Json
@@ -20,9 +23,9 @@ class McpPcSuite extends munit.FunSuite:
   private def req(
       method: String,
       params: Json,
-      id: Json = J.num(1)
+      id: Json = TestJson.num(1)
   ): Json =
-    J.obj("jsonrpc" -> "2.0", "id" -> id, "method" -> method, "params" -> params)
+    TestJson.obj("jsonrpc" -> "2.0", "id" -> id, "method" -> method, "params" -> params)
 
   private def currentRuntimeClasspath: String =
     val fromProp = System
@@ -56,13 +59,16 @@ class McpPcSuite extends munit.FunSuite:
     java.nio.file.Files.writeString(file, source)
 
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val pcTools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
-      val resp = Mcp.handle(
+      val pcTools = ToolRegistry.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
+      val resp = McpServer.handle(
         req(
           "tools/call",
-          J.obj(
+          TestJson.obj(
             "name" -> "extract_method_plan",
-            "arguments" -> J.obj(
+            "arguments" -> TestJson.obj(
               "uri" -> "Calc.scala",
               "startLine" -> 5,
               "startCharacter" -> 0,
@@ -75,7 +81,7 @@ class McpPcSuite extends munit.FunSuite:
         ),
         pcTools
       )
-      val r = J.read(resp.getOrElse(fail("no response"))("result")("content")(0)("text").str)
+      val r = TestJson.read(resp.getOrElse(fail("no response"))("result")("content")(0)("text").str)
       assertEquals(r("signature").str, "def compute(a: Int): Int")
       assertEquals(r("call").str, "val c = compute(a)")
       assertEquals(r("enclosingMethod").str, "run")
@@ -98,18 +104,21 @@ class McpPcSuite extends munit.FunSuite:
     java.nio.file.Files.writeString(file, source)
 
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val pcTools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
+      val pcTools = ToolRegistry.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
       def outline(args: Json): Json =
-        val resp = Mcp.handle(
-          req("tools/call", J.obj("name" -> "document_outline", "arguments" -> args)),
+        val resp = McpServer.handle(
+          req("tools/call", TestJson.obj("name" -> "document_outline", "arguments" -> args)),
           pcTools
         )
-        J.read(resp.getOrElse(fail("no response"))("result")("content")(0)("text").str)
+        TestJson.read(resp.getOrElse(fail("no response"))("result")("content")(0)("text").str)
 
       // Nothing is compiled and the disk index is empty, so without `source` the tool falls back
       // to the presentation compiler automatically (the file exists on disk) — it outlines, marked
       // pcFallback, instead of answering found:false.
-      val fallback = outline(J.obj("uri" -> "Shapes.scala"))
+      val fallback = outline(TestJson.obj("uri" -> "Shapes.scala"))
       assertEquals(fallback("pcFallback").bool, true, fallback.noSpaces)
       assertEquals(
         fallback("outline").arr.map(_("name").str).toList.sorted,
@@ -118,7 +127,7 @@ class McpPcSuite extends munit.FunSuite:
       assert(!fallback.obj.contains("liveSource"), fallback.noSpaces)
       assert(!fallback.obj.contains("filtered"), fallback.noSpaces)
 
-      val full = outline(J.obj("uri" -> "Shapes.scala", "source" -> source))
+      val full = outline(TestJson.obj("uri" -> "Shapes.scala", "source" -> source))
       assertEquals(full("liveSource").bool, true)
       assert(!full.obj.contains("filtered"), full.noSpaces)
       assertEquals(
@@ -127,7 +136,7 @@ class McpPcSuite extends munit.FunSuite:
       )
 
       val narrowed = outline(
-        J.obj("uri" -> "Shapes.scala", "source" -> source, "query" -> "name")
+        TestJson.obj("uri" -> "Shapes.scala", "source" -> source, "query" -> "name")
       )
       assertEquals(narrowed("filtered").bool, true)
       assertEquals(
@@ -204,16 +213,16 @@ class McpPcSuite extends munit.FunSuite:
     val cpFile = metaDir.resolve("classpath-sbt.json").nn
     java.nio.file.Files.writeString(
       cpFile,
-      J.write(
-        J.obj(
+      TestJson.write(
+        TestJson.obj(
           "schemaVersion" -> 1,
           "buildTool" -> "sbt",
-          "modules" -> J.arr(
-            J.obj(
+          "modules" -> TestJson.arr(
+            TestJson.obj(
               "id" -> "app",
               "baseDir" -> "app",
               "configuration" -> "Compile",
-              "classpath" -> J.arrOf(moduleClasspath.map(J.str(_)))
+              "classpath" -> TestJson.arrOf(moduleClasspath.map(TestJson.str(_)))
             )
           )
         )
@@ -258,38 +267,42 @@ class McpPcSuite extends munit.FunSuite:
     processEnv.put("SCALASEMANTIC_HOME", jarCache.toString)
     val process = builder.start()
 
-    val initializeReq = J.obj(
+    val initializeReq = TestJson.obj(
       "jsonrpc" -> "2.0",
-      "id" -> J.num(1),
+      "id" -> TestJson.num(1),
       "method" -> "initialize",
-      "params" -> J.obj("protocolVersion" -> "2025-06-18")
+      "params" -> TestJson.obj("protocolVersion" -> "2025-06-18")
     )
-    val initializedNotification = J.obj(
+    val initializedNotification = TestJson.obj(
       "jsonrpc" -> "2.0",
       "method" -> "notifications/initialized",
-      "params" -> J.obj()
+      "params" -> TestJson.obj()
     )
     val toolsCallReq = req(
       "tools/call",
-      J.obj(
+      TestJson.obj(
         "name" -> "type_at_position",
-        "arguments" -> J.obj(
+        "arguments" -> TestJson.obj(
           "uri" -> uri,
           "line" -> 5,
           "character" -> 24,
           "source" -> source
         )
       ),
-      id = J.num(2)
+      id = TestJson.num(2)
     )
 
     val os = process.getOutputStream.nn
-    os.write((J.write(initializeReq) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8))
     os.write(
-      (J.write(initializedNotification) + "\n")
+      (TestJson.write(initializeReq) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8)
+    )
+    os.write(
+      (TestJson.write(initializedNotification) + "\n")
         .getBytes(java.nio.charset.StandardCharsets.UTF_8)
     )
-    os.write((J.write(toolsCallReq) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8))
+    os.write(
+      (TestJson.write(toolsCallReq) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8)
+    )
     os.close()
 
     val finished = process.waitFor(90, java.util.concurrent.TimeUnit.SECONDS)
@@ -304,11 +317,11 @@ class McpPcSuite extends munit.FunSuite:
     assertEquals(process.exitValue(), 0, stderr)
 
     val lines = stdout.linesIterator.filter(_.nonEmpty).toList
-    val initResp = J.read(lines.headOption.getOrElse(""))
+    val initResp = TestJson.read(lines.headOption.getOrElse(""))
     assert(initResp.obj.contains("result"), s"Invalid init response: $initResp")
 
-    val callResp = J.read(lines.lift(1).getOrElse(""))
-    val body = J.read(callResp("result")("content")(0)("text").str)
+    val callResp = TestJson.read(lines.lift(1).getOrElse(""))
+    val body = TestJson.read(callResp("result")("content")(0)("text").str)
     assert(
       body.obj.contains("type"),
       s"stdout=$stdout\nstderr=$stderr\nlog=$log\nbody=${body.noSpaces}"
@@ -347,7 +360,7 @@ class McpPcSuite extends munit.FunSuite:
       findSemanticdb("DuplicationAnalyzer.scala.semanticdb", "analysis/compile"),
       rootA
     )
-    copySemanticdb(findSemanticdb("Mcp.scala.semanticdb", "mcp/compile"), rootB)
+    copySemanticdb(findSemanticdb("ServerState.scala.semanticdb", "mcp/compile"), rootB)
 
     val fakeBin = temp.resolve("fake-bin").nn
     java.nio.file.Files.createDirectories(fakeBin)
@@ -386,51 +399,54 @@ class McpPcSuite extends munit.FunSuite:
     val process = builder.start()
 
     val requests = List(
-      J.obj(
+      TestJson.obj(
         "jsonrpc" -> "2.0",
-        "id" -> J.num(1),
+        "id" -> TestJson.num(1),
         "method" -> "initialize",
-        "params" -> J.obj("protocolVersion" -> "2025-06-18")
+        "params" -> TestJson.obj("protocolVersion" -> "2025-06-18")
       ),
       req(
         "tools/call",
-        J.obj(
+        TestJson.obj(
           "name" -> "find_symbol",
-          "arguments" -> J.obj("query" -> "DuplicationAnalyzer", "exact" -> true)
+          "arguments" -> TestJson.obj("query" -> "DuplicationAnalyzer", "exact" -> true)
         ),
-        id = J.num(2)
+        id = TestJson.num(2)
       ),
       req(
         "tools/call",
-        J.obj("name" -> "set_workspace_root", "arguments" -> J.obj("path" -> rootB.toString)),
-        id = J.num(3)
+        TestJson.obj(
+          "name" -> "set_workspace_root",
+          "arguments" -> TestJson.obj("path" -> rootB.toString)
+        ),
+        id = TestJson.num(3)
       ),
       req(
         "tools/call",
-        J.obj(
+        TestJson.obj(
           "name" -> "find_symbol",
-          "arguments" -> J.obj("query" -> "Mcp", "exact" -> true)
+          "arguments" -> TestJson.obj("query" -> "ServerState", "exact" -> true)
         ),
-        id = J.num(4)
+        id = TestJson.num(4)
       ),
       req(
         "tools/call",
-        J.obj(
+        TestJson.obj(
           "name" -> "find_symbol",
-          "arguments" -> J.obj("query" -> "DuplicationAnalyzer", "exact" -> true)
+          "arguments" -> TestJson.obj("query" -> "DuplicationAnalyzer", "exact" -> true)
         ),
-        id = J.num(5)
+        id = TestJson.num(5)
       ),
       req(
         "tools/call",
-        J.obj("name" -> "get_workspace_root", "arguments" -> J.obj()),
-        id = J.num(6)
+        TestJson.obj("name" -> "get_workspace_root", "arguments" -> TestJson.obj()),
+        id = TestJson.num(6)
       )
     )
 
     val os = process.getOutputStream.nn
     requests.foreach(r =>
-      os.write((J.write(r) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8))
+      os.write((TestJson.write(r) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8))
     )
     os.close()
 
@@ -443,10 +459,10 @@ class McpPcSuite extends munit.FunSuite:
     assert(finished, stderr)
     assertEquals(process.exitValue(), 0, stderr)
 
-    val lines = stdout.linesIterator.filter(_.nonEmpty).map(J.read(_)).toVector
+    val lines = stdout.linesIterator.filter(_.nonEmpty).map(TestJson.read(_)).toVector
     assertEquals(lines.size, requests.size, s"stdout=$stdout\nstderr=$stderr")
     def body(index: Int): Json =
-      J.read(lines(index)("result")("content")(0)("text").str)
+      TestJson.read(lines(index)("result")("content")(0)("text").str)
 
     val rootAFind = body(1)
     assert(
@@ -457,7 +473,10 @@ class McpPcSuite extends munit.FunSuite:
     assertEquals(setRoot("root").str, rootB.toString)
     assertEquals(setRoot("cached").bool, false)
     val rootBFind = body(3)
-    assert(rootBFind("symbols").arr.exists(_("symbol").str.endsWith("/Mcp.")), rootBFind.noSpaces)
+    assert(
+      rootBFind("symbols").arr.exists(_("symbol").str.endsWith("/ServerState.")),
+      rootBFind.noSpaces
+    )
     val staleFind = body(4)
     assertEquals(staleFind("count").num, 0.0)
     val currentRoot = body(5)
@@ -521,38 +540,42 @@ class McpPcSuite extends munit.FunSuite:
     processEnv.put("SCALASEMANTIC_HOME", jarCache.toString)
     val process = builder.start()
 
-    val initializeReq = J.obj(
+    val initializeReq = TestJson.obj(
       "jsonrpc" -> "2.0",
-      "id" -> J.num(1),
+      "id" -> TestJson.num(1),
       "method" -> "initialize",
-      "params" -> J.obj("protocolVersion" -> "2025-06-18")
+      "params" -> TestJson.obj("protocolVersion" -> "2025-06-18")
     )
-    val initializedNotification = J.obj(
+    val initializedNotification = TestJson.obj(
       "jsonrpc" -> "2.0",
       "method" -> "notifications/initialized",
-      "params" -> J.obj()
+      "params" -> TestJson.obj()
     )
     val toolsCallReq = req(
       "tools/call",
-      J.obj(
+      TestJson.obj(
         "name" -> "type_at_position",
-        "arguments" -> J.obj(
+        "arguments" -> TestJson.obj(
           "uri" -> uri,
           "line" -> 5,
           "character" -> 24,
           "source" -> source
         )
       ),
-      id = J.num(2)
+      id = TestJson.num(2)
     )
 
     val os = process.getOutputStream.nn
-    os.write((J.write(initializeReq) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8))
     os.write(
-      (J.write(initializedNotification) + "\n")
+      (TestJson.write(initializeReq) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8)
+    )
+    os.write(
+      (TestJson.write(initializedNotification) + "\n")
         .getBytes(java.nio.charset.StandardCharsets.UTF_8)
     )
-    os.write((J.write(toolsCallReq) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8))
+    os.write(
+      (TestJson.write(toolsCallReq) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8)
+    )
     os.close()
 
     val finished = process.waitFor(90, java.util.concurrent.TimeUnit.SECONDS)
@@ -565,11 +588,11 @@ class McpPcSuite extends munit.FunSuite:
     assertEquals(process.exitValue(), 0, stderr)
 
     val lines = stdout.linesIterator.filter(_.nonEmpty).toList
-    val initResp = J.read(lines.headOption.getOrElse(""))
+    val initResp = TestJson.read(lines.headOption.getOrElse(""))
     assert(initResp.obj.contains("result"), s"Invalid init response: $initResp")
 
-    val callResp = J.read(lines.lift(1).getOrElse(""))
-    val body = J.read(callResp("result")("content")(0)("text").str)
+    val callResp = TestJson.read(lines.lift(1).getOrElse(""))
+    val body = TestJson.read(callResp("result")("content")(0)("text").str)
     assertEquals(body("found").bool, false)
   }
 
@@ -591,18 +614,24 @@ class McpPcSuite extends munit.FunSuite:
     java.nio.file.Files.writeString(file, source)
 
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val pcTools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
+      val pcTools = ToolRegistry.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
       def pcCall(tool: String, args: Json): Json =
         val resp =
-          Mcp.handle(req("tools/call", J.obj("name" -> tool, "arguments" -> args)), pcTools)
-        J.read(resp.getOrElse(fail("no response"))("result")("content")(0)("text").str)
+          McpServer.handle(
+            req("tools/call", TestJson.obj("name" -> tool, "arguments" -> args)),
+            pcTools
+          )
+        TestJson.read(resp.getOrElse(fail("no response"))("result")("content")(0)("text").str)
 
       // type_at_position without `source`: the empty disk index has nothing for this file, so the
       // tool falls back to the presentation compiler automatically (the file exists on disk). The
       // PC best-effort-typechecks even the broken tail, and the answer is marked pcFallback.
       val cold = pcCall(
         "type_at_position",
-        J.obj("uri" -> "Widget.scala", "line" -> 3, "character" -> 6)
+        TestJson.obj("uri" -> "Widget.scala", "line" -> 3, "character" -> 6)
       )
       assertEquals(cold("name").str, "area")
       assertEquals(cold("type").str, "Int")
@@ -610,7 +639,7 @@ class McpPcSuite extends munit.FunSuite:
       // With `source`, the PC regenerates SemanticDB and the position resolves — despite the error.
       val live = pcCall(
         "type_at_position",
-        J.obj("uri" -> "Widget.scala", "line" -> 3, "character" -> 6, "source" -> source)
+        TestJson.obj("uri" -> "Widget.scala", "line" -> 3, "character" -> 6, "source" -> source)
       )
       assertEquals(live("name").str, "area")
       assertEquals(live("type").str, "Int")
@@ -618,13 +647,13 @@ class McpPcSuite extends munit.FunSuite:
       // method_signature (overlay): resolve the buffer's symbol, then read its signature live.
       val area = "demo/Widget#area()."
       assertEquals(
-        pcCall("method_signature", J.obj("symbol" -> area)).obj.get("found"),
-        Some(J.bool(false))
+        pcCall("method_signature", TestJson.obj("symbol" -> area)).obj.get("found"),
+        Some(TestJson.bool(false))
       )
       val sig =
         pcCall(
           "method_signature",
-          J.obj("symbol" -> area, "uri" -> "Widget.scala", "source" -> source)
+          TestJson.obj("symbol" -> area, "uri" -> "Widget.scala", "source" -> source)
         )
       assertEquals(sig("signature").str, "def area(w: Int): Int")
     }
@@ -641,14 +670,17 @@ class McpPcSuite extends munit.FunSuite:
         |""".stripMargin
     java.nio.file.Files.writeString(file, source)
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
+      val tools = ToolRegistry.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
       val line = 3; val character = source.linesIterator.toList(3).indexOf("???")
-      val resp = Mcp.handle(
+      val resp = McpServer.handle(
         req(
           "tools/call",
-          J.obj(
+          TestJson.obj(
             "name" -> "hole_context",
-            "arguments" -> J.obj(
+            "arguments" -> TestJson.obj(
               "uri" -> "Holes.scala",
               "line" -> line,
               "character" -> character,
@@ -659,7 +691,7 @@ class McpPcSuite extends munit.FunSuite:
         tools
       )
       val text = resp.getOrElse(fail("no response"))("result")("content")(0)("text").str
-      val json = J.read(text)
+      val json = TestJson.read(text)
       assertEquals(json("expected")("type").str, "String")
       assertEquals(json("expected")("confidence").str, "exact")
       assert(json("bindings").arr.exists(_("name").str == "s"), text)
@@ -679,20 +711,24 @@ class McpPcSuite extends munit.FunSuite:
         |""".stripMargin
     java.nio.file.Files.writeString(file, source)
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
+      val tools = ToolRegistry.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
       val line = 3; val character = source.linesIterator.toList(3).indexOf("???")
-      val resp = Mcp.handle(
+      val resp = McpServer.handle(
         req(
           "tools/call",
-          J.obj(
+          TestJson.obj(
             "name" -> "hole_context",
-            "arguments" -> J.obj("uri" -> "Holes.scala", "line" -> line, "character" -> character)
+            "arguments" -> TestJson
+              .obj("uri" -> "Holes.scala", "line" -> line, "character" -> character)
           )
         ),
         tools
       )
       val text = resp.getOrElse(fail("no response"))("result")("content")(0)("text").str
-      val json = J.read(text)
+      val json = TestJson.read(text)
       assertEquals(json("pcFallback").bool, true, text)
       assertEquals(json("expected")("type").str, "String")
     }
@@ -712,20 +748,21 @@ class McpPcSuite extends munit.FunSuite:
       // the same file, compiled into the index: the "no compiled SemanticDB entry" hint is false
       val index =
         backend.overlay(new SemanticIndex(Vector.empty), file.toUri, source, "Holes.scala")
-      val tools = McpTools.all(Analyzer(index, Some(backend)), root)
+      val tools = ToolRegistry.all(Analyzer(AnalysisContext(index, Some(backend))), root)
       val line = 3; val character = source.linesIterator.toList(3).indexOf("???")
-      val resp = Mcp.handle(
+      val resp = McpServer.handle(
         req(
           "tools/call",
-          J.obj(
+          TestJson.obj(
             "name" -> "hole_context",
-            "arguments" -> J.obj("uri" -> "Holes.scala", "line" -> line, "character" -> character)
+            "arguments" -> TestJson
+              .obj("uri" -> "Holes.scala", "line" -> line, "character" -> character)
           )
         ),
         tools
       )
       val text = resp.getOrElse(fail("no response"))("result")("content")(0)("text").str
-      val json = J.read(text)
+      val json = TestJson.read(text)
       assert(!json.obj.keySet.contains("pcFallback"), text)
       assertEquals(json("expected")("type").str, "String")
     }
@@ -742,14 +779,17 @@ class McpPcSuite extends munit.FunSuite:
         |""".stripMargin
     java.nio.file.Files.writeString(file, source)
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
+      val tools = ToolRegistry.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
       val line = 2; val character = source.linesIterator.toList(2).indexOf("comment")
-      val resp = Mcp.handle(
+      val resp = McpServer.handle(
         req(
           "tools/call",
-          J.obj(
+          TestJson.obj(
             "name" -> "hole_context",
-            "arguments" -> J.obj(
+            "arguments" -> TestJson.obj(
               "uri" -> "Holes.scala",
               "line" -> line,
               "character" -> character,
@@ -760,7 +800,7 @@ class McpPcSuite extends munit.FunSuite:
         tools
       )
       val text = resp.getOrElse(fail("no response"))("result")("content")(0)("text").str
-      val json = J.read(text)
+      val json = TestJson.read(text)
       assertEquals(json("found").bool, false, text)
       assert(json("why").str.nonEmpty, text)
     }
@@ -776,13 +816,16 @@ class McpPcSuite extends munit.FunSuite:
         |""".stripMargin
     java.nio.file.Files.writeString(file, source)
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
-      val resp = Mcp.handle(
+      val tools = ToolRegistry.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
+      val resp = McpServer.handle(
         req(
           "tools/call",
-          J.obj(
+          TestJson.obj(
             "name" -> "hole_context",
-            "arguments" -> J.obj(
+            "arguments" -> TestJson.obj(
               "uri" -> "Holes.scala",
               "line" -> 9999,
               "character" -> 0,
@@ -793,7 +836,7 @@ class McpPcSuite extends munit.FunSuite:
         tools
       )
       val text = resp.getOrElse(fail("no response"))("result")("content")(0)("text").str
-      val json = J.read(text)
+      val json = TestJson.read(text)
       assertEquals(json("found").bool, false, text)
       assert(json("why").str.nonEmpty, text)
     }
@@ -801,13 +844,13 @@ class McpPcSuite extends munit.FunSuite:
 
   test("hole_context: without a classpath the tool returns the no-classpath error") {
     val root = java.nio.file.Files.createTempDirectory("mcp-hole-nocp").nn
-    val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty)), root)
-    val resp = Mcp.handle(
+    val tools = ToolRegistry.all(Analyzer(AnalysisContext(new SemanticIndex(Vector.empty))), root)
+    val resp = McpServer.handle(
       req(
         "tools/call",
-        J.obj(
+        TestJson.obj(
           "name" -> "hole_context",
-          "arguments" -> J
+          "arguments" -> TestJson
             .obj("uri" -> "X.scala", "line" -> 0, "character" -> 0, "source" -> "object X")
         )
       ),
@@ -830,17 +873,20 @@ class McpPcSuite extends munit.FunSuite:
         |""".stripMargin
     java.nio.file.Files.writeString(file, source)
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
-      val resp = Mcp.handle(
+      val tools = ToolRegistry.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
+      val resp = McpServer.handle(
         req(
           "tools/call",
-          J.obj(
+          TestJson.obj(
             "name" -> "resolve_references",
-            "arguments" -> J.obj(
-              "files" -> J.arr(
-                J.obj(
+            "arguments" -> TestJson.obj(
+              "files" -> TestJson.arr(
+                TestJson.obj(
                   "uri" -> "Refs.scala",
-                  "ranges" -> J.arr(J.arr(J.num(3), J.num(4))),
+                  "ranges" -> TestJson.arr(TestJson.arr(TestJson.num(3), TestJson.num(4))),
                   "source" -> source
                 )
               )
@@ -849,7 +895,8 @@ class McpPcSuite extends munit.FunSuite:
         ),
         tools
       )
-      val json = J.read(resp.getOrElse(fail("no response"))("result")("content")(0)("text").str)
+      val json =
+        TestJson.read(resp.getOrElse(fail("no response"))("result")("content")(0)("text").str)
       val refs = json("files")(0)("references").arr.toList
       assert(refs.exists(r => r("name").str == "trimm" && !r("resolved").bool), refs.toString)
       assert(refs.exists(r => r("name").str == "label" && r("resolved").bool), refs.toString)
@@ -873,17 +920,20 @@ class McpPcSuite extends munit.FunSuite:
         |""".stripMargin
     java.nio.file.Files.writeString(file, source)
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
-      val resp = Mcp.handle(
+      val tools = ToolRegistry.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
+      val resp = McpServer.handle(
         req(
           "tools/call",
-          J.obj(
+          TestJson.obj(
             "name" -> "resolve_references",
-            "arguments" -> J.obj(
-              "files" -> J.arr(
-                J.obj(
+            "arguments" -> TestJson.obj(
+              "files" -> TestJson.arr(
+                TestJson.obj(
                   "uri" -> "Origin.scala",
-                  "ranges" -> J.arr(J.arr(J.num(2), J.num(3))),
+                  "ranges" -> TestJson.arr(TestJson.arr(TestJson.num(2), TestJson.num(3))),
                   "source" -> source
                 )
               )
@@ -892,7 +942,8 @@ class McpPcSuite extends munit.FunSuite:
         ),
         tools
       )
-      val json = J.read(resp.getOrElse(fail("no response"))("result")("content")(0)("text").str)
+      val json =
+        TestJson.read(resp.getOrElse(fail("no response"))("result")("content")(0)("text").str)
       val refs = json("files")(0)("references").arr.toList
       val value = refs.find(_("name").str == "Json").getOrElse(fail(refs.toString))
       assertEquals(value("origin").str, "classpath", refs.toString)
@@ -922,22 +973,25 @@ class McpPcSuite extends munit.FunSuite:
     java.nio.file.Files.writeString(file1, source1)
     java.nio.file.Files.writeString(file2, source2)
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
-      val resp = Mcp.handle(
+      val tools = ToolRegistry.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
+      val resp = McpServer.handle(
         req(
           "tools/call",
-          J.obj(
+          TestJson.obj(
             "name" -> "resolve_references",
-            "arguments" -> J.obj(
-              "files" -> J.arr(
-                J.obj(
+            "arguments" -> TestJson.obj(
+              "files" -> TestJson.arr(
+                TestJson.obj(
                   "uri" -> "Refs1.scala",
-                  "ranges" -> J.arr(J.arr(J.num(3), J.num(4))),
+                  "ranges" -> TestJson.arr(TestJson.arr(TestJson.num(3), TestJson.num(4))),
                   "source" -> source1
                 ),
-                J.obj(
+                TestJson.obj(
                   "uri" -> "Refs2.scala",
-                  "ranges" -> J.arr(J.arr(J.num(3), J.num(4))),
+                  "ranges" -> TestJson.arr(TestJson.arr(TestJson.num(3), TestJson.num(4))),
                   "source" -> source2
                 )
               )
@@ -946,7 +1000,8 @@ class McpPcSuite extends munit.FunSuite:
         ),
         tools
       )
-      val json = J.read(resp.getOrElse(fail("no response"))("result")("content")(0)("text").str)
+      val json =
+        TestJson.read(resp.getOrElse(fail("no response"))("result")("content")(0)("text").str)
       val files = json("files").arr.toList
       assertEquals(files.size, 2)
       val byUri = files.map(f => f("uri").str -> f).toMap
@@ -968,17 +1023,20 @@ class McpPcSuite extends munit.FunSuite:
         |""".stripMargin
     java.nio.file.Files.writeString(file, source)
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty), Some(backend)), root)
-      val resp = Mcp.handle(
+      val tools = ToolRegistry.all(
+        Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
+        root
+      )
+      val resp = McpServer.handle(
         req(
           "tools/call",
-          J.obj(
+          TestJson.obj(
             "name" -> "resolve_references",
-            "arguments" -> J.obj(
-              "files" -> J.arr(
-                J.obj(
+            "arguments" -> TestJson.obj(
+              "files" -> TestJson.arr(
+                TestJson.obj(
                   "uri" -> "Refs.scala",
-                  "ranges" -> J.arr(J.arr(J.num(3), J.num(4)))
+                  "ranges" -> TestJson.arr(TestJson.arr(TestJson.num(3), TestJson.num(4)))
                 )
               )
             )
@@ -986,22 +1044,23 @@ class McpPcSuite extends munit.FunSuite:
         ),
         tools
       )
-      val json = J.read(resp.getOrElse(fail("no response"))("result")("content")(0)("text").str)
+      val json =
+        TestJson.read(resp.getOrElse(fail("no response"))("result")("content")(0)("text").str)
       assert(json("files")(0)("pcFallback").bool, json.toString)
     }
   }
 
   test("resolve_references: without a classpath the tool returns the no-classpath error") {
     val root = java.nio.file.Files.createTempDirectory("mcp-refs-nocp").nn
-    val tools = McpTools.all(Analyzer(new SemanticIndex(Vector.empty)), root)
-    val resp = Mcp.handle(
+    val tools = ToolRegistry.all(Analyzer(AnalysisContext(new SemanticIndex(Vector.empty))), root)
+    val resp = McpServer.handle(
       req(
         "tools/call",
-        J.obj(
+        TestJson.obj(
           "name" -> "resolve_references",
-          "arguments" -> J.obj(
-            "files" -> J.arr(
-              J.obj("uri" -> "X.scala", "ranges" -> J.arr())
+          "arguments" -> TestJson.obj(
+            "files" -> TestJson.arr(
+              TestJson.obj("uri" -> "X.scala", "ranges" -> TestJson.arr())
             )
           )
         )

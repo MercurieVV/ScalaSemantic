@@ -1,7 +1,10 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
+import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
+import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import io.circe.Json
 
@@ -15,7 +18,8 @@ import scala.jdk.CollectionConverters.*
 class TokenMetricsSuite extends munit.FunSuite:
 
   private val root = Path.of(".").toAbsolutePath.nn.normalize().nn
-  private val tools = McpTools.all(Analyzer(SemanticIndex.fromProject(".")), root)
+  private val tools =
+    ToolRegistry.all(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
 
   private val Animal = "com/github/mercurievv/scalasemantic/fixtures/Animal#"
   private val Render = "com/github/mercurievv/scalasemantic/fixtures/Sample.render()."
@@ -29,12 +33,12 @@ class TokenMetricsSuite extends munit.FunSuite:
   private val markdownPath = root.resolve("docs/research/token-metrics-methodology.md").nn
 
   private def req(method: String, params: Json): Json =
-    J.obj("jsonrpc" -> "2.0", "id" -> 1, "method" -> method, "params" -> params)
+    TestJson.obj("jsonrpc" -> "2.0", "id" -> 1, "method" -> method, "params" -> params)
 
   private def call(name: String, args: Json): String =
     val response =
-      Mcp
-        .handle(req("tools/call", J.obj("name" -> name, "arguments" -> args)), tools)
+      McpServer
+        .handle(req("tools/call", TestJson.obj("name" -> name, "arguments" -> args)), tools)
         .getOrElse(fail(s"no response for $name"))
     response("result")("content")(0)("text").str
 
@@ -106,7 +110,7 @@ class TokenMetricsSuite extends munit.FunSuite:
         query = "Find all definitions and references of the Animal trait.",
         tool = "find_usages",
         baseline = "Text grep for Animal across fixture and vendored corpus source trees.",
-        toolOutput = call("find_usages", J.obj("symbol" -> Animal)),
+        toolOutput = call("find_usages", TestJson.obj("symbol" -> Animal)),
         baselineOutput = grep("Animal", fixtureSources)
       ),
       QueryMetric(
@@ -114,7 +118,7 @@ class TokenMetricsSuite extends munit.FunSuite:
         query = "Identify Animal parents, linearization, and known subtypes.",
         tool = "class_hierarchy",
         baseline = "Read the fixture source containing Animal, Dog, and Fish inheritance.",
-        toolOutput = call("class_hierarchy", J.obj("symbol" -> Animal, "detailed" -> true)),
+        toolOutput = call("class_hierarchy", TestJson.obj("symbol" -> Animal, "detailed" -> true)),
         baselineOutput = fixtureWithHeader("inspect trait/class declarations and extends clauses")
       ),
       QueryMetric(
@@ -122,7 +126,7 @@ class TokenMetricsSuite extends munit.FunSuite:
         query = "Recover Sample.render's full method signature, including using parameters.",
         tool = "method_signature",
         baseline = "Read the fixture source and infer the complete signature from text.",
-        toolOutput = call("method_signature", J.obj("symbol" -> Render, "detailed" -> true)),
+        toolOutput = call("method_signature", TestJson.obj("symbol" -> Render, "detailed" -> true)),
         baselineOutput = fixtureWithHeader("locate render and surrounding type-class context")
       ),
       QueryMetric(
@@ -130,7 +134,7 @@ class TokenMetricsSuite extends munit.FunSuite:
         query = "Trace givens that produce Show and their dependencies.",
         tool = "trace_implicit_chain",
         baseline = "Read the fixture source and follow given definitions manually.",
-        toolOutput = call("trace_implicit_chain", J.obj("type" -> Show)),
+        toolOutput = call("trace_implicit_chain", TestJson.obj("type" -> Show)),
         baselineOutput = fixtureWithHeader("inspect Show, intShow, and listShow dependencies")
       ),
       QueryMetric(
@@ -140,7 +144,7 @@ class TokenMetricsSuite extends munit.FunSuite:
         baseline = "Read the fixture source and follow method bodies manually.",
         toolOutput = call(
           "call_path",
-          J.obj("from" -> calls("a"), "to" -> calls("c"), "detailed" -> true)
+          TestJson.obj("from" -> calls("a"), "to" -> calls("c"), "detailed" -> true)
         ),
         baselineOutput = fixtureWithHeader("inspect Calls.a, Calls.b, and Calls.c bodies")
       )
@@ -158,31 +162,33 @@ class TokenMetricsSuite extends munit.FunSuite:
 
   private def json(metrics: List[QueryMetric]): String =
     val (tool, baseline, delta, savings) = summary(metrics)
-    J.obj(
-      "method" -> "Approximate token proxy: ceil(character_count / 4).",
-      "baselineScope" -> "Raw source/grep context is generated from checked-in fixture sources.",
-      "summary" -> J.obj(
-        "queryCount" -> metrics.size,
-        "toolTokens" -> tool,
-        "baselineTokens" -> baseline,
-        "tokenDelta" -> delta,
-        "savingsPercent" -> savings
-      ),
-      "queries" -> J.arrOf(metrics.map { m =>
-        J.obj(
-          "id" -> m.id,
-          "query" -> m.query,
-          "tool" -> m.tool,
-          "baseline" -> m.baseline,
-          "toolChars" -> m.toolChars,
-          "baselineChars" -> m.baselineChars,
-          "toolTokens" -> m.toolTokens,
-          "baselineTokens" -> m.baselineTokens,
-          "tokenDelta" -> m.tokenDelta,
-          "savingsPercent" -> m.savingsPercent
-        )
-      })
-    ).pretty + "\n"
+    TestJson
+      .obj(
+        "method" -> "Approximate token proxy: ceil(character_count / 4).",
+        "baselineScope" -> "Raw source/grep context is generated from checked-in fixture sources.",
+        "summary" -> TestJson.obj(
+          "queryCount" -> metrics.size,
+          "toolTokens" -> tool,
+          "baselineTokens" -> baseline,
+          "tokenDelta" -> delta,
+          "savingsPercent" -> savings
+        ),
+        "queries" -> TestJson.arrOf(metrics.map { m =>
+          TestJson.obj(
+            "id" -> m.id,
+            "query" -> m.query,
+            "tool" -> m.tool,
+            "baseline" -> m.baseline,
+            "toolChars" -> m.toolChars,
+            "baselineChars" -> m.baselineChars,
+            "toolTokens" -> m.toolTokens,
+            "baselineTokens" -> m.baselineTokens,
+            "tokenDelta" -> m.tokenDelta,
+            "savingsPercent" -> m.savingsPercent
+          )
+        })
+      )
+      .pretty + "\n"
 
   private val beginMarker = "<!-- BEGIN AUTO-GENERATED -->"
   private val endMarker = "<!-- END AUTO-GENERATED -->"
@@ -229,7 +235,7 @@ class TokenMetricsSuite extends munit.FunSuite:
       )
 
     assume(
-      !call("find_usages", J.obj("symbol" -> Animal)).contains("indexEmptyHint"),
+      !call("find_usages", TestJson.obj("symbol" -> Animal)).contains("indexEmptyHint"),
       "Skipping token metrics comparison; SemanticDB index is empty (compile with semanticdb first)"
     )
 
@@ -250,4 +256,40 @@ class TokenMetricsSuite extends munit.FunSuite:
         generatedTable.trim,
         "token metrics markdown table is stale"
       )
+  }
+
+  private val goldenDir = root.resolve("mcp/src/test/resources/docs-golden")
+  private val responseSizePath = root.resolve("reports/refactor-metrics/response-size.json")
+
+  private def goldenSizes: Map[String, Int] =
+    Files
+      .list(goldenDir)
+      .iterator()
+      .asScala
+      .filter(_.getFileName.toString.endsWith(".json"))
+      .map(p => p.getFileName.toString -> approxTokens(Files.readString(p)))
+      .toMap
+
+  test("write response-size ratchet") {
+    assume(
+      sys.env.get("SCALASEMANTIC_WRITE_RATCHET").contains("1"),
+      "set SCALASEMANTIC_WRITE_RATCHET=1"
+    )
+    val sizes = goldenSizes.toList.sortBy(_._1).map((k, v) => k -> Json.fromInt(v))
+    Files.writeString(responseSizePath, Json.obj(sizes*).spaces2 + "\n")
+  }
+
+  test("no golden response grew") {
+    assert(Files.exists(responseSizePath), s"missing ratchet file $responseSizePath")
+    val ratchet = io.circe.parser
+      .decode[Map[String, Int]](Files.readString(responseSizePath))
+      .fold(e => fail(e.getMessage), identity)
+    val sizes = goldenSizes
+    assert(sizes.nonEmpty, "no golden files found")
+    sizes.foreach { (name, size) =>
+      assert(
+        size <= ratchet.getOrElse(name, 0),
+        s"$name grew: $size > ${ratchet.getOrElse(name, 0)}"
+      )
+    }
   }

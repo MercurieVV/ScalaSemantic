@@ -99,6 +99,35 @@ class SemanticIndexSuite extends munit.FunSuite:
     assertNotEquals(before, after)
   }
 
+  test(
+    "one document per uri when a build holds several SemanticDB copies; newest compiler copy wins"
+  ) {
+    // Mill's scalafix task writes semanticDbDataDetailed.dest next to compile.dest: same uri twice.
+    val dir = java.nio.file.Files.createTempDirectory("semanticdb-copies").nn
+    def write(sub: String, sym: String, mtime: Long): Unit =
+      val d = dir.resolve(sub).nn.resolve("META-INF/semanticdb/src").nn
+      java.nio.file.Files.createDirectories(d)
+      val f = d.resolve("Foo.scala.semanticdb").nn
+      val doc =
+        s.TextDocument(uri = "src/Foo.scala", symbols = Seq(s.SymbolInformation(symbol = sym)))
+      java.nio.file.Files.write(f, s.TextDocuments(Seq(doc)).toByteArray)
+      val _ = java.nio.file.Files
+        .setLastModifiedTime(f, java.nio.file.attribute.FileTime.fromMillis(mtime))
+    write("old.dest", "Old#", 1000L)
+    write("compile.dest", "Foo#", 2000L)
+    // scalafix's detailed copy is newer but must not shadow the compiler's own output
+    write("semanticDbDataDetailed.dest", "Detailed#", 3000L)
+
+    val docs = SemanticIndex.fromProject(dir.toString).documents
+    assertEquals(docs.map(_.uri), Vector("src/Foo.scala"))
+    assertEquals(docs.flatMap(_.symbols.map(_.symbol)), Vector("Foo#"))
+  }
+
+  test("dogfood index has no duplicate document uris") {
+    val uris = idx.documents.map(_.uri)
+    assertEquals(uris.diff(uris.distinct), Vector.empty)
+  }
+
   test("loads Scala CLI semanticdb target root under .semanticdb") {
     val dir = java.nio.file.Files.createTempDirectory("scalacli-semanticdb").nn
     val semanticdbDir =
