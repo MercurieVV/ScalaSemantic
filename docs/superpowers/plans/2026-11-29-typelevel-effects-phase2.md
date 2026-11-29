@@ -52,9 +52,11 @@ M10, M11, M14, M15). Phase 1 results: `reports/refactor-metrics/phase1-summary.m
 2. **Errors stay tool errors.** Once `run` lives in `F`, a thrown exception or a `raiseError` inside a tool must
    still come back as an MCP result with `isError: true`, not a JSON-RPC protocol error and not a dead loop. Test:
    Task 3, `McpStdioSuite` "tool failure → isError result, loop continues".
-3. **Malformed stdin and EOF.** A non-JSON line gets a `-32700` response and the next request is still served.
-   EOF ends the stream cleanly and releases the PC pool. Test: Task 3, `McpStdioSuite` "parse error then valid
-   request"; Task 5, "EOF releases resources".
+3. **Malformed stdin and EOF.** A non-JSON line gets no reply, as in Phase 1 (`RpcError.ParseError` in `JsonRpc.scala`
+   is documented as not sent), and the next request is still served. The skip is kept on purpose: an unparsable line
+   has no `id`, JSON-RPC 2.0 would answer it with `"id": null`, and MCP's `JSONRPCError` requires a non-null
+   `RequestId`, so a client cannot route that reply. EOF ends the stream cleanly and releases the PC pool. Test:
+   Task 3, `McpStdioSuite` "non-JSON line is skipped, next request answered"; Task 5, "EOF releases resources".
 4. **PC backends released exactly once.** `set_workspace_root` switches pools, and shutdown closes every backend
    once, including when a close fails. Test: Task 5, `PcBackendPoolResourceSuite` "release closes each backend
    once; a failing close does not skip the others".
@@ -109,8 +111,10 @@ M10, M11, M14, M15). Phase 1 results: `reports/refactor-metrics/phase1-summary.m
   def stateOf(root: Path, pc: Option[(PcBackendPool, String)]): McpState }`. These are today's signatures, moved.
 - `McpServer` keeps only the protocol: `handle`, `respond`, `process`, `runToolGuarded`, `shapedResult`,
   `toolResult`, `ok`, `err` and the constants. It receives `tools` and a `Path => McpState` factory as arguments.
-- Package rule: `mcp.protocol` references only `mcp.Tool`, `mcp.ResultShaping`, `mcp.Logging`, `wire`, `domain`.
-  Nothing under `mcp.protocol` references `mcp.tools`, `mcp.workspace`, `ServerState` or `ServerAssembly`.
+- Package rule: `mcp.protocol` references only `mcp.Tool`, `mcp.ResultShaping`, `mcp.Logging`,
+  `mcp.OutputSchemaResources` (`resources/list`, `resources/read`, `structuredDefault`), `mcp.McpState` (the type
+  the `Path => McpState` factory returns), `wire`, `domain`. Nothing under `mcp.protocol` references `mcp.tools`,
+  `mcp.workspace`, `ServerState` or `ServerAssembly`.
 
 - [ ] **Step 1: Failing test** `PackageBoundarySuite`: `test("mcp.protocol does not depend on tools, workspace or state")`.
   Over `SemanticIndex.fromProject(".")`, take every occurrence in documents under `mcp/src/main/.../mcp/protocol/`
@@ -146,7 +150,8 @@ M10, M11, M14, M15). Phase 1 results: `reports/refactor-metrics/phase1-summary.m
 
 - [ ] **Step 1: Failing tests** `McpStdioSuite extends CatsEffectSuite` (in-memory `Stream.emits(lines)`, fake tools):
   - `test("two requests → two responses in order, no extra lines")`
-  - `test("parse error then valid request")`: the first output has `error.code == -32700`, the second is the result.
+  - `test("non-JSON line is skipped, next request answered")`: a non-JSON line followed by a valid request gives
+    exactly one output line, the result of the second (Phase 1 behaviour, see Review Focus 3; no `-32700` is sent).
   - `test("tool failure → isError result, loop continues")`: a tool raising `RuntimeException("boom")` gives a result
     with `isError: true` and text containing `boom`, and the next request is answered.
   - `test("EOF ends the stream and runs the shutdown finalizer")`: a `Stream.bracket` finalizer counter is 1 after completion.
@@ -171,7 +176,7 @@ M10, M11, M14, M15). Phase 1 results: `reports/refactor-metrics/phase1-summary.m
   `final class ServerState[F[_]: Sync](current: Ref[F, Option[McpState]], cache: MapRef[F, Path, Option[McpState]],
   log: Ref[F, String => F[Unit]])`, with
   `def currentState: F[Option[McpState]]`, `def currentRoot: F[Path]`,
-  `def activeTools(fallback: List[Tool]): F[List[Tool]]`, `def activateState(next: McpState): F[Unit]`,
+  `def activeTools(fallback: List[Tool[F]]): F[List[Tool[F]]]` (the `Tool[F]` of Task 3), `def activateState(next: McpState): F[Unit]`,
   `def rebuildState(root: Path, reason: String, build: Path => F[McpState]): F[McpState]`,
   `def ensureFresh(build: Path => F[McpState]): F[Unit]`,
   `def selectRoot(root: Path, build: Path => F[McpState]): F[(McpState, Boolean)]`;
@@ -219,7 +224,11 @@ M10, M11, M14, M15). Phase 1 results: `reports/refactor-metrics/phase1-summary.m
     document count and symbol set).
 - [ ] **Step 2:** FAIL. **Step 3:** Implement. `ServerAssembly.buildState` returns `Resource[F, McpState]`, and
   switching roots in `ServerState.selectRoot` releases the previous pool's resource via the stored finalizer
-  (`Resource.allocated` held in the cache entry).
+  (`Resource.allocated` held in the cache entry). This also fixes a pre-existing leak: today the stale branch of
+  `ServerState.selectRoot` drops the cached entry (`stateCache.remove(root)`) without closing its PC backends,
+  while `rebuildState` does close them. Add `test("selectRoot on a stale root releases the dropped state's pool")`
+  to `PcBackendPoolResourceSuite` or `ServerStateSuite`: after a fingerprint change and a second `selectRoot`, the
+  first pool's release counter is 1.
 - [ ] **Step 4:** In `McpStdioSuite`, replace the Task 3 bracket test with `test("EOF releases resources")`: the pool release counter is 1 after the stream completes. Run `./mill core.test analysis.test pc.test mcp.test` → green. `mutableGlobals` −1 (`backends`).
 - [ ] **Step 5: PR** — `refactor!: Resource-managed PC pool and index loading`.
 
@@ -267,8 +276,8 @@ M10, M11, M14, M15). Phase 1 results: `reports/refactor-metrics/phase1-summary.m
 
 - **`ToolError` ADT** (enum: `NotFound`, `Ambiguous(candidates)`, `BadArgument`, `NotIndexed`, `Internal`), mapped to
   the MCP `isError` result in one place. `TypedTool` stops collapsing `Either` into `sys.error` (J3 drop in
-  TypedTool.scala). `ResolutionError.message`/`phrase` move out of `domain` next to it (J1/J2 drop in Models.scala),
-  and `PlanService.batchRenamePlan`'s `sys.error` becomes `Either`.
+  TypedTool.scala). `ResolutionError.message`/`phrase` move out of `domain` next to it (J1/J2 drop in Models.scala).
+  `PlanService.batchRenamePlan` already returns `Either[String, BatchRenamePlan]`, so it needs no change.
 - **Residual `try`/`null`**: 0 outside `pc`/`launcher` interop and protobuf parsing in `core`. The counters become
   comment-free first, if the user approves gate item (a).
 - **`DocsMode` enum** for `ViewOpts.docs` (J2 drop in ToolArgs.scala).
