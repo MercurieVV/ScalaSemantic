@@ -96,6 +96,13 @@ object PcFallback:
   def of[A](value: A, pcFallbackHint: Option[String]): PcFallback[A] =
     pcFallbackHint.fold[PcFallback[A]](Plain(value))(Marked(value, _))
 
+  /** Why a PC-fallback answer about `uri` may have gaps (`pcFallbackHint` on the wire). */
+  def hint(uri: String): String =
+    s"'$uri' has no compiled SemanticDB entry (it may not compile, or hasn't been built yet), " +
+      "so this answer comes from the presentation compiler's best-effort typecheck of the file " +
+      "alone, not the project's compiled index — expect gaps where the PC also can't resolve a " +
+      "type."
+
   given [A](using enc: Encoder.AsObject[A]): Encoder.AsObject[PcFallback[A]] =
     Encoder.AsObject.instance:
       case Plain(v)     => enc.encodeObject(v)

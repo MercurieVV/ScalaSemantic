@@ -1,6 +1,9 @@
 package com.github.mercurievv.scalasemantic.wire.api
 
 import com.github.mercurievv.scalasemantic.model.OutlineEntry
+import com.github.mercurievv.scalasemantic.model.RenderedFile
+import com.github.mercurievv.scalasemantic.model.RenderedRange
+import com.github.mercurievv.scalasemantic.model.RenderedView
 import io.circe.Encoder
 import sttp.tapir.Schema
 import sttp.tapir.Schema.annotations.description
@@ -38,7 +41,7 @@ final case class SearchTextResult(
       Schema
 
 /** A read of (a slice of) a file: `annotated_source`, `symbol_source`, `source_around_position`.
-  * Built from the engine's rendered views by `AnalysisCodecs.sourceView`.
+  * Built from the engine's rendered views by `SourceViewResult.from`.
   */
 final case class SourceViewResult(
     @description("document uri") uri: String,
@@ -58,6 +61,44 @@ final case class SourceViewResult(
     note: Option[String]
 ) derives Encoder.AsObject,
       Schema
+
+object SourceViewResult:
+
+  /** The wire shape of a rendered slice of a file. */
+  def from(r: RenderedRange): SourceViewResult =
+    of(r.view, r.pcFallback, None, None)
+
+  /** The wire shape of a rendered whole file, with its digest and staleness. */
+  def from(f: RenderedFile): SourceViewResult =
+    of(f.view, f.pcFallback, Some(f.sha256), f.stale)
+
+  // Each flag carries its reader-facing hint and is absent when it does not apply.
+  private def of(
+      v: RenderedView,
+      pcFallback: Boolean,
+      sha256: Option[String],
+      stale: Option[Boolean]
+  ): SourceViewResult =
+    SourceViewResult(
+      uri = v.uri,
+      format = v.format,
+      annotationCount = v.annotationCount,
+      legend = v.legend,
+      source = v.source,
+      sha256 = sha256,
+      staleIndex = stale,
+      staleHint = stale.filter(identity).map(_ => staleHint(v.uri)),
+      pcFallback = Option.when(pcFallback)(true),
+      pcFallbackHint = Option.when(pcFallback)(PcFallback.hint(v.uri)),
+      note = None
+    )
+
+  /** What a stale index means for the notes on `uri` (`staleHint` on the wire). */
+  def staleHint(uri: String): String =
+    s"'$uri' has changed since it was last compiled: these " +
+      "annotations describe the compiled version, so a note may name code " +
+      "the file no longer contains. Recompile and call refresh_workspace " +
+      "for annotations that match this text."
 
 /** `annotated_source` in write mode. */
 final case class SourceWriteResult(

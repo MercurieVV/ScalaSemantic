@@ -12,7 +12,6 @@ import com.github.mercurievv.scalasemantic.model.ContractResult
 import com.github.mercurievv.scalasemantic.model.FileContracts
 import com.github.mercurievv.scalasemantic.model.InputTypes.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
-import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs
 import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs.given
 import com.github.mercurievv.scalasemantic.wire.api
 import com.github.mercurievv.scalasemantic.wire.api.*
@@ -471,7 +470,7 @@ private[mcp] object McpToolsGroupB:
               case Some(src) =>
                 (az.bufferOnly(root.resolve(uri.value).toUri, src, uri.value).getOrElse(az), false)
               case None => outlineEngine(az, root, uri)
-            val hint = Option.when(pcFallback)(AnalysisCodecs.pcFallbackHint(uri.value))
+            val hint = Option.when(pcFallback)(PcFallback.hint(uri.value))
             engine.symbols
               .typeAtPosition(uri, pos)
               .fold[Presence[PcFallback[PositionHit]]](Presence.Absent)(t =>
@@ -541,7 +540,7 @@ private[mcp] object McpToolsGroupB:
                           val unindexed = fromDisk && !az.isDocumentIndexed(uri)
                           PcFallback.of(
                             res,
-                            Option.when(unindexed)(AnalysisCodecs.pcFallbackHint(uri.value))
+                            Option.when(unindexed)(PcFallback.hint(uri.value))
                           )
                         }
                       )
@@ -665,7 +664,7 @@ private[mcp] object McpToolsGroupB:
                       )
                     )
                     .map(r =>
-                      val hint = Option.when(fromDisk)(AnalysisCodecs.pcFallbackHint(uri.value))
+                      val hint = Option.when(fromDisk)(PcFallback.hint(uri.value))
                       OrNotFound.Found(PcFallback.of(r, hint))
                     )
                 }
@@ -891,7 +890,7 @@ private[mcp] object McpToolsGroupC:
             val autoFallback =
               if explicit.isDefined then None else diskPcAnalyzer(az, root, uri)
             val engine = explicit.orElse(autoFallback).getOrElse(az)
-            val hint = autoFallback.map(_ => AnalysisCodecs.pcFallbackHint(uri.value))
+            val hint = autoFallback.map(_ => PcFallback.hint(uri.value))
             val narrowed =
               a.query.nonEmpty || a.symbol.nonEmpty || a.kind.nonEmpty || maxDepth.nonEmpty
             engine.source.outlineFiltered(
@@ -1006,7 +1005,7 @@ private[mcp] object McpToolsGroupC:
                     RangeRendering
                       .renderFile(az, root, uri, a.viewOptions)
                       .fold(FileAnswer.missing(uri.value))(f =>
-                        FileAnswer.Found(SourceAccess.Read(AnalysisCodecs.sourceView(f)))
+                        FileAnswer.Found(SourceAccess.Read(SourceViewResult.from(f)))
                       )
                   )
           }
@@ -1032,7 +1031,7 @@ private[mcp] object McpToolsGroupC:
                   RangeRendering
                     .render(az, root, uri, range, a.viewOptions)
                     .fold(FileAnswer.missing(uri.value))(r =>
-                      FileAnswer.Found(AnalysisCodecs.sourceView(r).copy(note = note))
+                      FileAnswer.Found(SourceViewResult.from(r).copy(note = note))
                     )
                 )
           }
@@ -1060,7 +1059,7 @@ private[mcp] object McpToolsGroupC:
               RangeRendering
                 .render(az, root, uri, range, a.viewOptions)
                 .fold(FileAnswer.missing(uri.value)) { r =>
-                  val v = AnalysisCodecs.sourceView(r)
+                  val v = SourceViewResult.from(r)
                   FileAnswer.Found(v.copy(legend = v.legend + legendNote))
                 }
             az.source.enclosingDefinitionRange(uri, position) match
@@ -1103,7 +1102,7 @@ private[mcp] object McpPlanTools:
         for
           symbol <- SemanticDbSymbol.from(a.symbol).left.map(ToolFailure(_))
           newName <- ScalaIdentifier.from(a.newName).left.map(ToolFailure(_))
-        yield AnalysisCodecs.plan(az.plans.renamePlan(symbol, newName))
+        yield RenamePlanResult.from(az.plans.renamePlan(symbol, newName))
       },
       TypedTool.of[BatchRenamePlanArgs, BatchRenamePlanResult](
         "batch_rename_plan",
@@ -1118,7 +1117,7 @@ private[mcp] object McpPlanTools:
           .batchRenamePlan(a.renames.map(r => RenameRequest(r.symbol, r.newName)))
           .left
           .map(ToolFailure(_))
-          .map(AnalysisCodecs.plan)
+          .map(BatchRenamePlanResult.from)
       },
       TypedTool.of[MovePlanArgs, MovePlanResult](
         "move_plan",
@@ -1133,7 +1132,7 @@ private[mcp] object McpPlanTools:
         for
           symbol <- SemanticDbSymbol.from(a.symbol).left.map(ToolFailure(_))
           newOwner <- PackageSymbol.from(a.newOwner).left.map(ToolFailure(_))
-        yield AnalysisCodecs.plan(az.plans.movePlan(symbol, newOwner))
+        yield MovePlanResult.from(az.plans.movePlan(symbol, newOwner))
       },
       TypedTool.of[ExtractMethodPlanArgs, FileAnswer[ExtractMethodPlanResult]](
         "extract_method_plan",
@@ -1167,7 +1166,7 @@ private[mcp] object McpPlanTools:
           engine.plans
             .extractMethodPlan(uri, range, name)
             .fold[FileAnswer[ExtractMethodPlanResult]](FileAnswer.missing(uri.value))(p =>
-              FileAnswer.Found(AnalysisCodecs.plan(p))
+              FileAnswer.Found(ExtractMethodPlanResult.from(p))
             )
       }
     )
@@ -1354,7 +1353,7 @@ private[mcp] object McpToolsGroupD:
                                   )
                                 )(r =>
                                   RangeAnswer
-                                    .slice(AnalysisCodecs.sourceView(r), entry.target, requested)
+                                    .slice(SourceViewResult.from(r), entry.target, requested)
                                 )
                           )
                       }

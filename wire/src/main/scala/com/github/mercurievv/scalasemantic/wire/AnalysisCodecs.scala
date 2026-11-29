@@ -1,6 +1,5 @@
 package com.github.mercurievv.scalasemantic.wire
 
-import com.github.mercurievv.scalasemantic.model
 import com.github.mercurievv.scalasemantic.model.Clause
 import com.github.mercurievv.scalasemantic.model.Contract
 import com.github.mercurievv.scalasemantic.model.ContractResult
@@ -20,9 +19,6 @@ import com.github.mercurievv.scalasemantic.model.Literal
 import com.github.mercurievv.scalasemantic.model.LiteralResult
 import com.github.mercurievv.scalasemantic.model.Reference
 import com.github.mercurievv.scalasemantic.model.ReferenceResult
-import com.github.mercurievv.scalasemantic.model.RenderedFile
-import com.github.mercurievv.scalasemantic.model.RenderedRange
-import com.github.mercurievv.scalasemantic.model.RenderedView
 import io.circe.Encoder
 import sttp.tapir.Schema
 
@@ -81,106 +77,3 @@ object AnalysisCodecs:
   given Schema[HoleMarker] = Schema.derived
   given Encoder.AsObject[HoleContextResult] = Encoder.AsObject.derived
   given Schema[HoleContextResult] = Schema.derived
-
-  // ---- source views (annotated_source, symbol_source, source_around_position, source_ranges) --
-  // A rendered view on the wire is an `api.SourceViewResult` (its encoder and schema derive from
-  // that one type); each flag carries its reader-facing hint and is absent when it does not apply.
-
-  /** The wire shape of a rendered slice of a file. */
-  def sourceView(r: RenderedRange): api.SourceViewResult =
-    sourceViewOut(r.view, r.pcFallback, None, None)
-
-  /** The wire shape of a rendered whole file, with its digest and staleness. */
-  def sourceView(f: RenderedFile): api.SourceViewResult =
-    sourceViewOut(f.view, f.pcFallback, Some(f.sha256), f.stale)
-
-  private def sourceViewOut(
-      v: RenderedView,
-      pcFallback: Boolean,
-      sha256: Option[String],
-      stale: Option[Boolean]
-  ): api.SourceViewResult =
-    api.SourceViewResult(
-      uri = v.uri,
-      format = v.format,
-      annotationCount = v.annotationCount,
-      legend = v.legend,
-      source = v.source,
-      sha256 = sha256,
-      staleIndex = stale,
-      staleHint = stale.filter(identity).map(_ => staleHint(v.uri)),
-      pcFallback = Option.when(pcFallback)(true),
-      pcFallbackHint = Option.when(pcFallback)(pcFallbackHint(v.uri)),
-      note = None
-    )
-
-  // ---- edit plans (rename_plan, batch_rename_plan, move_plan, extract_method_plan) -----------
-  // A plan on the wire is its compact `api` result: edits as `uri:line:startCol-endCol`, locations
-  // as `uri:line:col`, and an empty list (or import side) absent.
-
-  /** The wire shape of a rename plan. */
-  def plan(p: model.RenamePlan): api.RenamePlanResult =
-    api.RenamePlanResult(
-      p.symbol,
-      renaming(p),
-      p.editCount,
-      p.edits.map(e => api.Locations.formatEdit(e.uri, e.range))
-    )
-
-  /** The wire shape of a batch of renames, with the edit ranges that conflict. */
-  def plan(b: model.BatchRenamePlan): api.BatchRenamePlanResult =
-    api.BatchRenamePlanResult(
-      perSymbol = b.perSymbol.map(p => api.RenameSummary(p.symbol, renaming(p), p.editCount)),
-      combinedEditCount = b.combinedEdits.size,
-      combinedEdits = b.combinedEdits.map(e => api.Locations.formatEdit(e.uri, e.range)),
-      conflictCount = b.conflicts.size,
-      conflicts = api.OptionalList.of(b.conflicts)(c =>
-        api.RenameConflict(
-          api.Locations.formatEdit(c.uriA, c.rangeA),
-          api.Locations.formatEdit(c.uriB, c.rangeB),
-          c.reason
-        )
-      )
-    )
-
-  /** The wire shape of a move plan. */
-  def plan(p: model.MovePlan): api.MovePlanResult =
-    def present(s: String): Option[String] = Option.when(s.nonEmpty)(s)
-    api.MovePlanResult(
-      symbol = p.symbol,
-      move = s"${p.fromFqn} -> ${p.toFqn}",
-      definition = p.definition.map(api.Locations.format),
-      referenceCount = p.references.size,
-      references = api.OptionalList.of(p.references)(api.Locations.format),
-      imports = api.OptionalList.of(p.imports)(i =>
-        api.ImportEdit(i.uri, present(i.removeImport), present(i.addImport))
-      )
-    )
-
-  /** The wire shape of an extract-method plan. */
-  def plan(p: model.ExtractMethodPlan): api.ExtractMethodPlanResult =
-    api.ExtractMethodPlanResult(
-      uri = p.uri,
-      enclosingMethod = p.enclosingMethod.map(_.displayName),
-      signature = p.signature,
-      call = p.call,
-      parameters = api.OptionalList.of(p.parameters)(b => s"${b.name}: ${b.tpe}"),
-      returns = api.OptionalList.of(p.returns)(b => s"${b.name}: ${b.tpe}"),
-      returnType = p.returnType
-    )
-
-  private def renaming(p: model.RenamePlan): String = s"${p.fromName} -> ${p.toName}"
-
-  /** Why a PC-fallback answer about `uri` may have gaps (`pcFallbackHint` on the wire). */
-  def pcFallbackHint(uri: String): String =
-    s"'$uri' has no compiled SemanticDB entry (it may not compile, or hasn't been built yet), " +
-      "so this answer comes from the presentation compiler's best-effort typecheck of the file " +
-      "alone, not the project's compiled index — expect gaps where the PC also can't resolve a " +
-      "type."
-
-  /** What a stale index means for the notes on `uri` (`staleHint` on the wire). */
-  def staleHint(uri: String): String =
-    s"'$uri' has changed since it was last compiled: these " +
-      "annotations describe the compiled version, so a note may name code " +
-      "the file no longer contains. Recompile and call refresh_workspace " +
-      "for annotations that match this text."
