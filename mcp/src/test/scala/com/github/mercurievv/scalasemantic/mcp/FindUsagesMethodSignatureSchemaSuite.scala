@@ -28,7 +28,7 @@ class FindUsagesMethodSignatureSchemaSuite extends munit.FunSuite:
   private def conforms(name: String, res: Json): Unit =
     assertEquals(SchemaConformance.violations(schemaOf(name), res), Nil)
 
-  private val Loc = "com/github/mercurievv/scalasemantic/mcp/McpToolsSupport.loc()."
+  private val Loc = "com/github/mercurievv/scalasemantic/mcp/tools/ToolResults.loc()."
   private val CaseClass = SemSym.typeOf[NotFoundResult]
   private val FindUsagesKeys = Set(
     "symbol",

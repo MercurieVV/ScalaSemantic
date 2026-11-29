@@ -7,7 +7,7 @@ import com.github.mercurievv.scalasemantic.mcp.BatchTool
 import com.github.mercurievv.scalasemantic.mcp.Logging
 import com.github.mercurievv.scalasemantic.mcp.Logging.LogConfig
 import com.github.mercurievv.scalasemantic.mcp.McpState
-import com.github.mercurievv.scalasemantic.mcp.McpTools
+import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
 import com.github.mercurievv.scalasemantic.mcp.OutputSchemaResources
 import com.github.mercurievv.scalasemantic.mcp.ResultShaping
 import com.github.mercurievv.scalasemantic.mcp.ServerState
@@ -50,7 +50,7 @@ object McpServer:
       root: Path,
       coverage: SourceCoverage = SourceCoverage.empty
   ): List[Tool] =
-    val base = McpTools.all(az, root, coverage) ++ workspaceTools(ServerState.log.get())
+    val base = ToolRegistry.all(az, root, coverage) ++ workspaceTools(ServerState.log.get())
     base ++ List(OutputSchemaResources.tool(base), BatchTool.tool(base))
 
   /** `set_workspace_root`, `get_workspace_root` and `refresh_workspace`, wired to [[ServerState]]

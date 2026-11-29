@@ -21,7 +21,7 @@ import sttp.tapir.SchemaType
   */
 object OutputSchema:
 
-  /** Fields the server wrappers (`McpTools.all`) append to any object result. */
+  /** Fields the server wrappers (`ToolRegistry.all`) append to any object result. */
   private val WrapperHints: List[(String, Json)] = List(
     "indexEmptyHint" -> described("string", "present when the SemanticDB index is empty"),
     "coverageHint" -> described(

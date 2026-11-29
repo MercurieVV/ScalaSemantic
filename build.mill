@@ -717,7 +717,7 @@ def checkScalafixFirstParty() = Task.Command {
 // discipline as a locked golden file: an addition is a conscious choice, not silently swallowed.
 def sentinelLeakExclusions: Seq[String] = Seq(
   "analysis/src/test/scala/com/github/mercurievv/scalasemantic/analysis/SourceSentinelSuite.scala",
-  "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/McpTools.scala",
+  "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/tools/SourceTools.scala",
   // Typed tool arguments: the `write` / `sentinel` parameter descriptions explain the marker.
   "wire/src/main/scala/com/github/mercurievv/scalasemantic/wire/api/ToolArgs.scala",
   // The file that defines the marker: its scaladoc shows the marker-as-data case that `strip`

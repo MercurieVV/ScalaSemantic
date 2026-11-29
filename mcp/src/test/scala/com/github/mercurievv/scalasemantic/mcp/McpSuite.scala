@@ -233,6 +233,49 @@ class McpSuite extends munit.FunSuite:
     assert(r("result")("tools").arr.forall(_("inputSchema")("type").str == "object"))
   }
 
+  test("tools/list order unchanged") {
+    // Captured from the pre-split McpTools.all + server tools: a client's tool list must not
+    // reshuffle when tool construction moves between files.
+    val r = McpServer.handle(req("tools/list", TestJson.obj()), tools).get
+    val names = r("result")("tools").arr.map(_("name").str).toList
+    val expected = List(
+      "find_symbol",
+      "find_usages",
+      "method_signature",
+      "class_hierarchy",
+      "find_overloads",
+      "members",
+      "type_at_position",
+      "resolve_references",
+      "literal_tokens",
+      "contract_clauses",
+      "hole_context",
+      "resolve_implicits",
+      "trace_implicit_chain",
+      "call_path",
+      "method_call_hierarchy",
+      "structure",
+      "document_outline",
+      "annotated_source",
+      "symbol_source",
+      "source_around_position",
+      "rename_plan",
+      "batch_rename_plan",
+      "move_plan",
+      "extract_method_plan",
+      "search_text",
+      "value_flow",
+      "smart_code_duplications",
+      "source_ranges",
+      "set_workspace_root",
+      "get_workspace_root",
+      "refresh_workspace",
+      "output_schema",
+      "batch"
+    )
+    assertEquals(names, expected)
+  }
+
   test("setup-generated client args use cwd root instead of setup-time absolute project path") {
     val root = java.nio.file.Files.createTempDirectory("ss-setup-config").nn
     com.github.mercurievv.scalasemantic.Launcher.run(

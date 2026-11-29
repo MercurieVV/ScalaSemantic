@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
 import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
@@ -222,8 +223,8 @@ class AnalysisToolSchemaSuite extends munit.FunSuite:
   )
 
   test("analysis tools derive their outputSchema from their result type (TypedTool.of)"):
-    // McpTools.all is the tool list before Mcp attaches any hand-written schema.
-    val raw = McpTools.all(az, root)
+    // ToolRegistry.all is the tool list before Mcp attaches any hand-written schema.
+    val raw = ToolRegistry.all(az, root)
     AnalysisTools.foreach: n =>
       assert(raw.find(_.name == n).flatMap(_.outputSchema).isDefined, s"$n has no derived schema")
 

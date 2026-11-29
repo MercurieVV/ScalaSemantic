@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
 import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
@@ -70,8 +71,8 @@ class PlanToolSchemaSuite extends munit.FunSuite:
     List("rename_plan", "batch_rename_plan", "move_plan", "extract_method_plan")
 
   test("plan tools derive their outputSchema from their result type (TypedTool.of)"):
-    // McpTools.all is the plan tools as built, before Mcp adds the workspace and meta tools.
-    val raw = McpTools.all(az, root)
+    // ToolRegistry.all is the plan tools as built, before Mcp adds the workspace and meta tools.
+    val raw = ToolRegistry.all(az, root)
     PlanTools.foreach: n =>
       assert(raw.find(_.name == n).flatMap(_.outputSchema).isDefined, s"$n has no derived schema")
 

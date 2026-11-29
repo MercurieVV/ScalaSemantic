@@ -2,9 +2,9 @@ package scalasemantic.docs
 
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.mcp.McpTools
 import com.github.mercurievv.scalasemantic.mcp.Tool
 import com.github.mercurievv.scalasemantic.mcp.protocol.JsonText
+import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import io.circe.Json
 import io.circe.JsonObject
@@ -35,10 +35,10 @@ object ToolRunner:
   private def root: Path = Paths.get(sys.props.getOrElse("scalasemantic.docs.root", "."))
 
   private lazy val index = SemanticIndex.fromRoots(Seq(Paths.get(indexDir)))
-  private lazy val baseTools: List[Tool] = McpTools.all(Analyzer(AnalysisContext(index)), root)
+  private lazy val baseTools: List[Tool] = ToolRegistry.all(Analyzer(AnalysisContext(index)), root)
   private lazy val structureIndex = SemanticIndex.fromRoots(structureIndexDirs)
   private lazy val structureTools: List[Tool] =
-    McpTools.all(Analyzer(AnalysisContext(structureIndex)), root)
+    ToolRegistry.all(Analyzer(AnalysisContext(structureIndex)), root)
 
   private def toolByName(tools: List[Tool], name: String): Tool =
     tools
@@ -103,7 +103,7 @@ object ToolRunner:
       argsObject(args).add("source", Json.fromString(sourceText)).add("uri", Json.fromString(uri))
     )
     AnalysisContext(index).withCurrentJvmPc(root) { withPc =>
-      val tools = McpTools.all(Analyzer(withPc), root)
+      val tools = ToolRegistry.all(Analyzer(withPc), root)
       JsonText.pretty(toolByName(tools, tool).run(argsJson))
     }
 

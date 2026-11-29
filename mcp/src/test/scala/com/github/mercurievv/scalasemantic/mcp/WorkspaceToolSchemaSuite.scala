@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
 import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
@@ -140,6 +141,6 @@ class WorkspaceToolSchemaSuite extends munit.FunSuite:
     val notArray = errorText("batch", TestJson.obj("calls" -> "x"))
     assert(notArray.startsWith("error: ") && notArray.contains("calls"), notArray)
 
-  test("the workspace and meta tools sit outside McpTools.all"):
-    val raw = McpTools.all(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
+  test("the workspace and meta tools sit outside ToolRegistry.all"):
+    val raw = ToolRegistry.all(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
     assertEquals(raw.map(_.name).filter(WorkspaceTools.contains), Nil)

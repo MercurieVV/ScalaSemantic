@@ -53,7 +53,7 @@ class OutputSchemaResourcesSuite extends munit.FunSuite:
   private val workspace = List("set_workspace_root", "get_workspace_root", "refresh_workspace")
   private val served = typed ++ workspace
   private val meta = List("output_schema", "batch")
-  private val Loc = "com/github/mercurievv/scalasemantic/mcp/McpToolsSupport.loc()."
+  private val Loc = "com/github/mercurievv/scalasemantic/mcp/tools/ToolResults.loc()."
 
   private def rpc(method: String, params: Json, structured: Boolean = false): Json =
     McpServer

@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
 import com.github.mercurievv.scalasemantic.analysis.ProjectIndex
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.protocol.JsonText
@@ -26,7 +27,7 @@ object ToolCli:
     // when that block returns, so the tool must run before then (running it after threw
     // CancellationException).
     def runTool(analyzer: Analyzer, args: Json): String =
-      val tools = McpTools.all(analyzer, root)
+      val tools = ToolRegistry.all(analyzer, root)
       val tool = tools
         .find(_.name == toolName)
         .getOrElse(sys.error(s"unknown tool: $toolName (have: ${tools.map(_.name).mkString(",")})"))
@@ -38,7 +39,7 @@ object ToolCli:
     // actually reports, and instead of one JVM spin-up per tool (multiplies badly across a doc
     // build with dozens of tool sections).
     if m.contains("describe") then
-      val tools = McpTools.all(Analyzer(ctx), root)
+      val tools = ToolRegistry.all(Analyzer(ctx), root)
       val descriptions = tools.map(t =>
         Json.obj("name" -> Json.fromString(t.name), "description" -> Json.fromString(t.description))
       )

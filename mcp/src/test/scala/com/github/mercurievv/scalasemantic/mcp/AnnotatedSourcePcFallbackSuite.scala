@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
 import com.github.mercurievv.scalasemantic.mcp.protocol.McpServer
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
@@ -34,7 +35,7 @@ class AnnotatedSourcePcFallbackSuite extends munit.FunSuite:
     java.nio.file.Files.writeString(file, Source)
 
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(
+      val tools = ToolRegistry.all(
         Analyzer(AnalysisContext(new SemanticIndex(Vector.empty), Some(backend))),
         root
       )

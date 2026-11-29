@@ -111,7 +111,7 @@ class TypedInputSuite extends munit.FunSuite:
     assert(e.getMessage.contains("type"), e.getMessage)
     val usages = call(
       "find_usages",
-      "symbol" -> "com/github/mercurievv/scalasemantic/mcp/McpToolsSupport.loc().",
+      "symbol" -> "com/github/mercurievv/scalasemantic/mcp/tools/ToolResults.loc().",
       "limit" -> 1,
       "include" -> TestJson.arr("references")
     )
