@@ -1,5 +1,6 @@
 package com.github.mercurievv.scalasemantic.wire.api
 
+import com.github.mercurievv.scalasemantic.model.SourceCoverage
 import io.circe.Encoder
 import io.circe.Json
 import io.circe.JsonObject
@@ -30,6 +31,13 @@ final case class IndexCoverage(
     @description("the source files the index does not hold") unindexed: List[String]
 ) derives Encoder.AsObject,
       Schema
+
+object IndexCoverage:
+  /** The coverage report of `c`. Informational on its own — standalone scripts and files outside
+    * the build are legitimately unindexed — but it is what turns an empty result into "possibly a
+    * coverage gap" rather than "does not exist" (#291).
+    */
+  def from(c: SourceCoverage): IndexCoverage = IndexCoverage(c.sources, c.indexed, c.unindexed)
 
 /** The active workspace root and the index loaded for it. `cached` comes only from
   * set_workspace_root and the compile fields only from refresh_workspace with compile=true; the

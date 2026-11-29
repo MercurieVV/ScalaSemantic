@@ -4,7 +4,7 @@ import com.github.mercurievv.scalasemantic.mcp.McpState
 import com.github.mercurievv.scalasemantic.mcp.Tool
 import com.github.mercurievv.scalasemantic.mcp.ToolFailure
 import com.github.mercurievv.scalasemantic.mcp.TypedTool
-import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
+import com.github.mercurievv.scalasemantic.model.SourceCoverage
 import com.github.mercurievv.scalasemantic.wire.api.*
 
 import java.nio.file.Files
@@ -93,17 +93,10 @@ object WorkspaceTools:
       semanticdbFileCount = st.map(_.fingerprint.fileCount),
       semanticdbNewestMtime =
         st.map(s => java.time.Instant.ofEpochMilli(s.fingerprint.newestMtimeMillis).toString),
-      coverage = indexCoverage(st.fold(SemanticIndex.Coverage.empty)(_.coverage)),
+      coverage = IndexCoverage.from(st.fold(SourceCoverage.empty)(_.coverage)),
       compileOutput = None,
       compileError = None
     )
-
-  /** How much of the project's Scala source the loaded index covers. Informational on its own —
-    * standalone scripts and files outside the build are legitimately unindexed — but it is what
-    * turns an empty result into "possibly a coverage gap" rather than "does not exist" (#291).
-    */
-  private def indexCoverage(c: SemanticIndex.Coverage): IndexCoverage =
-    IndexCoverage(c.sources, c.indexed, c.unindexed.toList)
 
   /** The build command that would populate `root`'s SemanticDB, auto-detected from files on disk —
     * mirrors the detection `LauncherSetup.ensureSemanticdbConfig` uses when writing the SemanticDB

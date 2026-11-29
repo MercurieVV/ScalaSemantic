@@ -2,7 +2,8 @@ package com.github.mercurievv.scalasemantic.mcp
 
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.analysis.PcBackendPool
-import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
+import com.github.mercurievv.scalasemantic.model.IndexFingerprint
+import com.github.mercurievv.scalasemantic.model.SourceCoverage
 
 import java.nio.file.Path
 
@@ -16,6 +17,6 @@ private[mcp] final case class McpState(
     tools: List[Tool],
     pcBackends: Option[PcBackendPool] = None,
     classpathSource: Option[String] = None,
-    fingerprint: SemanticIndex.Fingerprint = SemanticIndex.Fingerprint(0, 0L),
-    coverage: SemanticIndex.Coverage = SemanticIndex.Coverage.empty
+    fingerprint: IndexFingerprint = IndexFingerprint(0, 0L),
+    coverage: SourceCoverage = SourceCoverage.empty
 )

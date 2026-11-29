@@ -1,5 +1,7 @@
 package com.github.mercurievv.scalasemantic.analysis
 
+import com.github.mercurievv.scalasemantic.model.IndexFingerprint
+import com.github.mercurievv.scalasemantic.model.SourceCoverage
 import com.github.mercurievv.scalasemantic.pc.HoleContext
 import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
 import com.github.mercurievv.scalasemantic.pc.classpath.ClasspathResolver
@@ -85,11 +87,14 @@ object ProjectIndex:
     AnalysisContext(SemanticIndex.fromRoots(dirs.map(Paths.get(_))))
 
   /** What changes when the `*.semanticdb` files under `root` do. */
-  def fingerprint(root: Path): SemanticIndex.Fingerprint = SemanticIndex.fingerprint(Seq(root))
+  def fingerprint(root: Path): IndexFingerprint =
+    val f = SemanticIndex.fingerprint(Seq(root))
+    IndexFingerprint(f.fileCount, f.newestMtimeMillis)
 
   /** How many of the Scala sources under `root` `ctx`'s index holds. */
-  def coverage(root: Path, ctx: AnalysisContext): SemanticIndex.Coverage =
-    SemanticIndex.coverage(Seq(root), ctx.index)
+  def coverage(root: Path, ctx: AnalysisContext): SourceCoverage =
+    val c = SemanticIndex.coverage(Seq(root), ctx.index)
+    SourceCoverage(c.sources, c.indexed, c.unindexed.toList)
 
   /** The backends of the build at `root` for a server started on `startRoot` with the classpath
     * argument `classpathArg` (else `SCALASEMANTIC_CLASSPATH`), paired with where that classpath

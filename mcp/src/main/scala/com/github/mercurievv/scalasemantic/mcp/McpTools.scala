@@ -11,7 +11,6 @@ import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.model.ContractResult
 import com.github.mercurievv.scalasemantic.model.FileContracts
 import com.github.mercurievv.scalasemantic.model.InputTypes.*
-import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs.given
 import com.github.mercurievv.scalasemantic.wire.api
 import com.github.mercurievv.scalasemantic.wire.api.*
@@ -54,7 +53,7 @@ object McpTools:
   def all(
       az: Analyzer,
       root: java.nio.file.Path = java.nio.file.Paths.get("."),
-      coverage: SemanticIndex.Coverage = SemanticIndex.Coverage.empty
+      coverage: SourceCoverage = SourceCoverage.empty
   ): List[Tool] =
     val base =
       McpToolsGroupA.tools(az, root) ++ McpToolsGroupB.tools(az, root) ++
@@ -114,7 +113,7 @@ private[mcp] object McpToolsSupport:
     num("count").contains(0.0) || num("referenceCount").contains(0.0) ||
     o("found").contains(Json.False)
 
-  private[mcp] def coverageHint(c: SemanticIndex.Coverage): String =
+  private[mcp] def coverageHint(c: SourceCoverage): String =
     s"0 results, but ${c.sources - c.indexed} of ${c.sources} Scala source files are not in the " +
       "index — this may be a coverage gap rather than an absence. Check that the build compiles " +
       "the scope this symbol lives in; for scala-cli, test sources need `--test`: " +
@@ -122,7 +121,7 @@ private[mcp] object McpToolsSupport:
       "--semanticdb-targetroot .semanticdb`. Call get_workspace_root for the unindexed file list, " +
       "or refresh_workspace with compile=true to have the server compile the scope itself."
 
-  private[mcp] def withCoverageHint(c: SemanticIndex.Coverage)(v: Json): Json =
+  private[mcp] def withCoverageHint(c: SourceCoverage)(v: Json): Json =
     v.asObject match
       case Some(o) if isEmptyResult(v) =>
         Json.fromJsonObject(o.add("coverageHint", Json.fromString(coverageHint(c))))

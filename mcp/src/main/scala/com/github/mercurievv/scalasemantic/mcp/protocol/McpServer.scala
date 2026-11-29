@@ -13,7 +13,7 @@ import com.github.mercurievv.scalasemantic.mcp.ResultShaping
 import com.github.mercurievv.scalasemantic.mcp.ServerState
 import com.github.mercurievv.scalasemantic.mcp.Tool
 import com.github.mercurievv.scalasemantic.mcp.workspace.WorkspaceTools
-import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
+import com.github.mercurievv.scalasemantic.model.SourceCoverage
 import io.circe.Json
 import io.circe.JsonObject
 import io.circe.parser
@@ -48,7 +48,7 @@ object McpServer:
   private[mcp] def toolsFor(
       az: Analyzer,
       root: Path,
-      coverage: SemanticIndex.Coverage = SemanticIndex.Coverage.empty
+      coverage: SourceCoverage = SourceCoverage.empty
   ): List[Tool] =
     val base = McpTools.all(az, root, coverage) ++ workspaceTools(ServerState.log.get())
     base ++ List(OutputSchemaResources.tool(base), BatchTool.tool(base))
