@@ -723,6 +723,8 @@ def sentinelLeakExclusions: Seq[String] = Seq(
   // The file that defines the marker: its scaladoc shows the marker-as-data case that `strip`
   // deliberately leaves alone.
   "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/source/SourceSentinel.scala",
+  // The annotated_source legend text describing sentinel mode (moved here from McpTools in Task 5).
+  "analysis/src/main/scala/com/github/mercurievv/scalasemantic/analysis/source/SourceView.scala",
   // Tool descriptions and guard-hook copy that tell an agent what a sentinel block looks like:
   // deliberate mentions in string literals, not annotated source that escaped stripping.
   "mcp/src/main/scala/com/github/mercurievv/scalasemantic/mcp/protocol/Instructions.scala",
