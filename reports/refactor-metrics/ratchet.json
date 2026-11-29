@@ -31,7 +31,7 @@
     "com/github/mercurievv/scalasemantic/mcp/J."
   ],
   "jUses": 0,
-  "cloneGroups": 1,
+  "cloneGroups": 0,
   "crossModuleClones": 0,
   "mutableGlobals": 7,
   "throws": 2,
