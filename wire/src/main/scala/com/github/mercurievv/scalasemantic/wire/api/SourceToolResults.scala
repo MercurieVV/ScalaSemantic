@@ -8,8 +8,8 @@ import sttp.tapir.Schema.annotations.description
 // Wire shapes of the source/position tools: each result is encoded from these types, and its
 // `outputSchema` is derived from the same types.
 
-/** `type_at_position` hit: the most specific symbol at the position. Answered by the presentation
-  * compiler, it is wrapped in a marked [[PcFallback]].
+/** `type_at_position` hit: the most specific symbol at the position. Always wrapped in
+  * [[PcFallback]]; marked only when the presentation compiler answered.
   */
 final case class PositionHit(
     @description("SemanticDB symbol string — pass it to the other tools") symbol: String,

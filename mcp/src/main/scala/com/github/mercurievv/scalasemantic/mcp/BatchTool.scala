@@ -1,5 +1,8 @@
 package com.github.mercurievv.scalasemantic.mcp
 
+import com.github.mercurievv.scalasemantic.wire.api.BatchArgs
+import com.github.mercurievv.scalasemantic.wire.api.BatchCallResult
+import com.github.mercurievv.scalasemantic.wire.api.BatchResult
 import io.circe.Json
 
 import scala.util.Try
@@ -33,27 +36,24 @@ object BatchTool:
 
   def tool(all: List[Tool]): Tool =
     val byName: Map[String, Tool] = all.map(t => t.name -> t).toMap
-    McpToolsSupport.tool(
-      "batch",
-      Description,
-      List(("calls", "array", "[{tool, args}], at most 20; run in order")),
-      List("calls")
-    ) { a =>
-      val calls = a.asObject.flatMap(_("calls")).flatMap(_.asArray) match
-        case Some(arr) => arr.toList
-        case None      => McpToolsSupport.error("`calls` must be an array of {tool, args}")
-      if calls.size > MaxCalls then
-        McpToolsSupport.error(s"at most $MaxCalls calls per batch (got ${calls.size})")
-      val results =
-        calls.foldLeft(Vector.empty[Json])((done, c) => done :+ runOne(byName, c, done))
-      J.obj("results" -> J.arrOf(results))
+    TypedTool.of[BatchArgs, BatchResult]("batch", Description) { a =>
+      if a.calls.size > MaxCalls then
+        Left(ToolFailure(s"at most $MaxCalls calls per batch (got ${a.calls.size})"))
+      else
+        Right(
+          BatchResult(
+            a.calls
+              .foldLeft(Vector.empty[BatchCallResult])((done, c) => done :+ runOne(byName, c, done))
+              .toList
+          )
+        )
     }
 
   private def runOne(
       byName: Map[String, Tool],
       call: Json,
-      done: Vector[Json]
-  ): Json =
+      done: Vector[BatchCallResult]
+  ): BatchCallResult =
     val name = call.asObject.flatMap(_("tool")).flatMap(_.asString).getOrElse("")
     val outcome: Either[String, Json] =
       for
@@ -67,8 +67,8 @@ object BatchTool:
           .map(t => Option(t.getMessage).getOrElse(t.getClass.getName))
       yield result
     outcome.fold(
-      e => J.obj("tool" -> name, "ok" -> false, "error" -> e),
-      r => J.obj("tool" -> name, "ok" -> true, "result" -> r)
+      e => BatchCallResult(name, ok = false, result = None, error = Some(e)),
+      r => BatchCallResult(name, ok = true, result = Some(r), error = None)
     )
 
   // ---- references --------------------------------------------------------------------------
@@ -76,7 +76,7 @@ object BatchTool:
   /** Replaces every `{"$ref": path}` in `v` with the value `path` addresses in `done`. */
   private[mcp] def resolveRefs(
       v: Json,
-      done: Vector[Json]
+      done: Vector[BatchCallResult]
   ): Either[String, Json] =
     v.fold(
       Right(v),
@@ -96,7 +96,7 @@ object BatchTool:
   /** `"2.symbols.0.symbol"`: the result of call 2, then key `symbols`, position 0, key `symbol`. */
   private[mcp] def resolvePath(
       path: String,
-      done: Vector[Json]
+      done: Vector[BatchCallResult]
   ): Either[String, Json] =
     path.split('.').toList match
       case head :: rest =>
@@ -106,8 +106,7 @@ object BatchTool:
             .toRight(s"$$ref '$path': no earlier call '$head' (have ${done.size})")
           entry <- done.lift(idx).toRight(s"$$ref '$path': no earlier call")
           result <-
-            if entry.asObject.flatMap(_("ok")).flatMap(_.asBoolean).contains(true) then
-              entry.asObject.flatMap(_("result")).toRight(s"$$ref '$path': call $idx has no result")
+            if entry.ok then entry.result.toRight(s"$$ref '$path': call $idx has no result")
             else Left(s"$$ref '$path': call $idx failed")
           value <- at(result, rest).left.map(e => s"$$ref '$path': $e")
         yield value

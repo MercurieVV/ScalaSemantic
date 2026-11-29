@@ -138,12 +138,10 @@ final case class ValueFlowOut(
 object ValueFlowOut:
   /** The traced flow, an empty edge or terminal list left out. */
   def from(r: model.ValueFlowResult): ValueFlowOut =
-    def nonEmpty[A, B](xs: List[A])(f: A => B): Option[List[B]] =
-      Option.when(xs.nonEmpty)(xs.map(f))
     ValueFlowOut(
       root = FlowNode.from(r.root),
       nodes = r.nodes.map(FlowNode.from),
-      edges = nonEmpty(r.edges)(e =>
+      edges = OptionalList.of(r.edges)(e =>
         FlowEdge(
           from = e.from,
           to = e.to,
@@ -153,8 +151,8 @@ object ValueFlowOut:
           coParameters = Option.when(e.coParameters.nonEmpty)(e.coParameters)
         )
       ),
-      stoppedAt = nonEmpty(r.stoppedAt)(FlowTerminal.from),
-      truncatedAt = nonEmpty(r.truncatedAt)(FlowTerminal.from)
+      stoppedAt = OptionalList.of(r.stoppedAt)(FlowTerminal.from),
+      truncatedAt = OptionalList.of(r.truncatedAt)(FlowTerminal.from)
     )
 
 /** `smart_code_duplications`. */

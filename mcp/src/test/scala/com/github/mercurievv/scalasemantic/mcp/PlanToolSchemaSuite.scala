@@ -69,7 +69,7 @@ class PlanToolSchemaSuite extends munit.FunSuite:
     List("rename_plan", "batch_rename_plan", "move_plan", "extract_method_plan")
 
   test("plan tools derive their outputSchema from their result type (TypedTool.of)"):
-    // McpTools.all is the tool list before Mcp attaches any hand-written schema.
+    // McpTools.all is the plan tools as built, before Mcp adds the workspace and meta tools.
     val raw = McpTools.all(az, root)
     PlanTools.foreach: n =>
       assert(raw.find(_.name == n).flatMap(_.outputSchema).isDefined, s"$n has no derived schema")
@@ -125,7 +125,7 @@ class PlanToolSchemaSuite extends munit.FunSuite:
     )
 
   test("plan schemas stay small"):
-    List("rename_plan", "batch_rename_plan", "move_plan", "extract_method_plan").foreach: n =>
+    PlanTools.foreach: n =>
       val chars =
         J.write(tools.find(_.name == n).flatMap(_.outputSchema).getOrElse(fail(n))).length
       println(s"$n outputSchema: $chars chars")

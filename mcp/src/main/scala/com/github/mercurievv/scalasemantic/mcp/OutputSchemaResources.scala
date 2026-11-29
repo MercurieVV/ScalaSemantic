@@ -1,7 +1,9 @@
 package com.github.mercurievv.scalasemantic.mcp
 
 import com.github.mercurievv.scalasemantic.wire.api.*
+import com.github.mercurievv.scalasemantic.wire.api.AnyJson.given
 import io.circe.Json
+import io.circe.JsonObject
 
 /** Output schemas of the typed tools, served on demand instead of riding along in every
   * `tools/list`: schemas cost tokens per session, and only code that parses results (programmatic
@@ -77,12 +79,13 @@ object OutputSchemaResources:
 
   /** The same data as a tool, for clients that do not support MCP resources. */
   def tool(all: List[Tool]): Tool =
-    TypedTool.withArgs[OutputSchemaArgs](
+    TypedTool.of[OutputSchemaArgs, JsonObject](
       "output_schema",
       "Output JSON Schema of typed tools; pass `tool` for one, omit for all (keyed by name). " +
         "Only needed to write code that parses results."
     ) { a =>
       a.tool match
-        case None       => J.objOf(schemas(all))
-        case Some(name) => forTool(name, all).fold(McpToolsSupport.error, identity)
+        case None       => Right(JsonObject.fromIterable(schemas(all)))
+        case Some(name) =>
+          forTool(name, all).map(_.asObject.getOrElse(JsonObject.empty)).left.map(ToolFailure(_))
     }

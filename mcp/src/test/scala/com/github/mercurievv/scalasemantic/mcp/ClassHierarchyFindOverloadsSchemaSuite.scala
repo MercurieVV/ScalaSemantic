@@ -85,7 +85,7 @@ class ClassHierarchyFindOverloadsSchemaSuite extends munit.FunSuite:
   // ---- find_overloads ----------------------------------------------------------------------
 
   private val Overloaded =
-    "com/github/mercurievv/scalasemantic/mcp/McpToolsSupport.argIdentifier()."
+    "com/github/mercurievv/scalasemantic/wire/AnalysisCodecs.plan()."
 
   test("find_overloads: oneOf schema; required = name + overloads for the result"):
     val s = schemaOf("find_overloads")
@@ -97,7 +97,7 @@ class ClassHierarchyFindOverloadsSchemaSuite extends munit.FunSuite:
 
   test("find_overloads: lists every overload as a rendered signature"):
     val res = call("find_overloads", "symbol" -> Overloaded)
-    assertEquals(res("name").str, "argIdentifier")
+    assertEquals(res("name").str, "plan")
     assert(res("overloads").arr.size >= 2)
     assert(res.obj.keySet.subsetOf(Set("name", "overloads", "inheritedOverloads")))
     conforms("find_overloads", res)

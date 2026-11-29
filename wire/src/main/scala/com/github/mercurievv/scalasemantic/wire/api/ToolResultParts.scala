@@ -144,7 +144,16 @@ object Untagged:
     )
     Schema(SchemaType.SCoproduct[A](flat, None)(_ => None))
 
-/** How a source location is written on the wire: the compact `uri:line:col` string (0-based). */
+/** How a source location is written on the wire, as a compact string (0-based). */
 object Locations:
+  /** `uri:line:col`: where the location starts. */
   def format(l: com.github.mercurievv.scalasemantic.model.Location): String =
     s"${l.uri}:${l.range.start.line}:${l.range.start.character}"
+
+  /** `uri:line:startCol-endCol`: an edit's start line and the columns it spans. */
+  def formatEdit(uri: String, r: com.github.mercurievv.scalasemantic.model.Range): String =
+    s"$uri:${r.start.line}:${r.start.character}-${r.end.character}"
+
+/** A list that is absent on the wire when it is empty. */
+object OptionalList:
+  def of[A, B](xs: List[A])(f: A => B): Option[List[B]] = Option.when(xs.nonEmpty)(xs.map(f))

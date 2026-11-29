@@ -4,8 +4,11 @@ import com.github.mercurievv.scalasemantic.model.InputTypes.SourceDetail
 import com.github.mercurievv.scalasemantic.model.InputTypes.SourceFormat
 import com.github.mercurievv.scalasemantic.model.ViewOptions
 import io.circe.Decoder
+import io.circe.Json
 import sttp.tapir.Schema
 import sttp.tapir.Schema.annotations.description
+
+import AnyJson.given
 
 // Typed tool arguments (ADR 0006, stage B). One `derives` gives the decoder that reads the request
 // and the schema that becomes the tool's `inputSchema`. A field is required exactly when it is not
@@ -423,6 +426,14 @@ final case class RefreshWorkspaceArgs(
       "run the auto-detected build's compile task in this directory before rebuilding the index (default false)"
     )
     compile: Option[Boolean]
+) derives Decoder,
+      Schema
+
+/** A tool that takes no arguments. */
+final case class NoArgs() derives Decoder, Schema
+
+final case class BatchArgs(
+    @description("[{tool, args}], at most 20; run in order") calls: List[Json]
 ) derives Decoder,
       Schema
 

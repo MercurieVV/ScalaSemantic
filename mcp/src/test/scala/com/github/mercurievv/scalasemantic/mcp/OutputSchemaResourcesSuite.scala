@@ -47,6 +47,11 @@ class OutputSchemaResourcesSuite extends munit.FunSuite:
     "resolve_references",
     "hole_context"
   )
+  // Typed too, but outside McpTools.all. The resources read the finished tool list, so they serve
+  // every schema; the output_schema tool and batch are built over the list without themselves.
+  private val workspace = List("set_workspace_root", "get_workspace_root", "refresh_workspace")
+  private val served = typed ++ workspace
+  private val meta = List("output_schema", "batch")
   private val Loc = "com/github/mercurievv/scalasemantic/mcp/McpToolsSupport.loc()."
 
   private def rpc(method: String, params: Json, structured: Boolean = false): Json =
@@ -78,7 +83,7 @@ class OutputSchemaResourcesSuite extends munit.FunSuite:
     val listed = rpc("tools/list", J.obj(), structured = true)("result")("tools").arr.toList
     assertEquals(
       listed.filter(_.obj.contains("outputSchema")).map(_("name").str).toSet,
-      typed.toSet
+      (served ++ meta).toSet
     )
     val res = rpc(
       "tools/call",
@@ -107,8 +112,8 @@ class OutputSchemaResourcesSuite extends munit.FunSuite:
   test("resources/read `all` returns every typed tool's schema keyed by name"):
     val res = rpc("resources/read", J.obj("uri" -> OutputSchemaResources.AllUri))
     val all = J.read(res("result")("contents")(0)("text").str)
-    assertEquals(all.obj.keySet.toSet, typed.toSet)
-    typed.foreach(n => assertEquals(all(n), schemaOf(n)))
+    assertEquals(all.obj.keySet.toSet, (served ++ meta).toSet)
+    (served ++ meta).foreach(n => assertEquals(all(n), schemaOf(n)))
 
   test("resources/read of an unknown tool or uri is a -32002 error naming the typed tools"):
     val missing =
@@ -121,7 +126,7 @@ class OutputSchemaResourcesSuite extends munit.FunSuite:
   test("output_schema tool: one tool by name, all without argument, error for unknown"):
     val tool = tools.find(_.name == "output_schema").getOrElse(fail("no output_schema tool"))
     assertEquals(tool.run(J.obj("tool" -> "method_signature")), schemaOf("method_signature"))
-    assertEquals(tool.run(J.obj()).obj.keySet.toSet, typed.toSet)
+    assertEquals(tool.run(J.obj()).obj.keySet.toSet, served.toSet)
     val e = intercept[Throwable](tool.run(J.obj("tool" -> "nope")))
     assert(e.getMessage.contains("nope"))
 

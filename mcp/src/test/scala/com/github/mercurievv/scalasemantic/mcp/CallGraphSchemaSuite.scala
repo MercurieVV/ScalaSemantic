@@ -27,8 +27,8 @@ class CallGraphSchemaSuite extends munit.FunSuite:
     assertEquals(SchemaConformance.violations(schemaOf(name), res), Nil)
 
   private val Pkg = "com/github/mercurievv/scalasemantic/mcp/"
-  private val Caller = Pkg + "TypedTool.withArgs()." // calls McpToolsSupport.tool directly
-  private val Callee = Pkg + "McpToolsSupport.tool()."
+  private val Caller = Pkg + "TypedTool.of()." // calls TypedTool.encode directly
+  private val Callee = Pkg + "TypedTool.encode()."
 
   // ---- call_path ---------------------------------------------------------------------------
 
@@ -40,7 +40,7 @@ class CallGraphSchemaSuite extends munit.FunSuite:
   test("call_path: a direct call is reachable, with the path (edges only when detailed)"):
     val res = call("call_path", "from" -> Caller, "to" -> Callee)
     assertEquals(res("reachable").bool, true)
-    assertEquals(res("path").arr.toList.map(_.str), List("withArgs", "tool"))
+    assertEquals(res("path").arr.toList.map(_.str), List("of", "encode"))
     assert(!res.obj.contains("edges"))
     conforms("call_path", res)
     val detailed = call("call_path", "from" -> Caller, "to" -> Callee, "detailed" -> true)

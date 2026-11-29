@@ -2,6 +2,7 @@ package com.github.mercurievv.scalasemantic.analysis
 
 import com.github.mercurievv.scalasemantic.model.InputTypes.*
 import com.github.mercurievv.scalasemantic.model.MoveImport
+import com.github.mercurievv.scalasemantic.model.RenameRequest
 import com.github.mercurievv.scalasemantic.model.SymbolKind
 import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
@@ -368,6 +369,24 @@ class AnalyzerSuite extends munit.FunSuite:
       s"rename must cover the companion/constructor sites, got ${plan.editCount} edits"
     )
     assert(plan.edits.forall(_.newText == "Purchase"))
+  }
+
+  test("batchRenamePlan answers with the first invalid entry in request order") {
+    val ok = RenameRequest(Order, "Purchase")
+    val badSymbol = RenameRequest("", "Other")
+    val badName = RenameRequest(Order, "class")
+    def rejection(r: RenameRequest): Option[String] =
+      SemanticDbSymbol.from(r.symbol).flatMap(_ => ScalaIdentifier.from(r.newName)).left.toOption
+    assert(rejection(badSymbol).isDefined && rejection(badName).isDefined)
+    assertEquals(
+      az.plans.batchRenamePlan(List(ok, badSymbol, badName)).left.toOption,
+      rejection(badSymbol)
+    )
+    assertEquals(
+      az.plans.batchRenamePlan(List(ok, badName, badSymbol)).left.toOption,
+      rejection(badName)
+    )
+    assertEquals(az.plans.batchRenamePlan(List(ok)).map(_.perSymbol.size), Right(1))
   }
 
   // --- buffer-derived services ------------------------------------------------

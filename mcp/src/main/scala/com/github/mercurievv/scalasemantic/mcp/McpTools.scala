@@ -7,7 +7,6 @@ import com.github.mercurievv.scalasemantic.analysis.source.*
 import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
 import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolResolution
 import com.github.mercurievv.scalasemantic.mcp.tools.ToolResults
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.model.ContractResult
 import com.github.mercurievv.scalasemantic.model.FileContracts
@@ -41,7 +40,8 @@ object McpTools:
   //   • index-only   — an inherently project-wide scan with no single-file input; reads the disk
   //                    index as-is. → find_symbol, find_usages, class_hierarchy, find_overloads,
   //                    members, resolve_implicits, trace_implicit_chain, call_path
-  // Tool construction is split across four sibling objects (McpToolsGroupA-D, below this object) so
+  // Tool construction is split across five sibling objects (McpToolsGroupA-D and McpPlanTools, below
+  // this object) so
   // no single generated method OR class holds every tool's construction code. `all` used to be one
   // ~800-line method building a single `List(...)` literal in this same object — that came within
   // one Stryker4s mutant of tripping the JVM's 64KB-per-method bytecode cap ("Method too large")
@@ -105,7 +105,7 @@ private[mcp] object McpToolsSupport:
       "from the presentation compiler alone and need no persistent index."
 
   private[mcp] def withEmptyIndexHint(v: Json): Json =
-    v.asObject.fold(v)(o => J.objOf(o.toList ++ List("indexEmptyHint" -> J.str(EmptyIndexHint))))
+    v.mapObject(_.add("indexEmptyHint", Json.fromString(EmptyIndexHint)))
 
   /** A result is "empty" when it reports nothing found — the shape that a coverage gap and a
     * genuine absence produce identically.
@@ -113,7 +113,7 @@ private[mcp] object McpToolsSupport:
   private[mcp] def isEmptyResult(v: Json): Boolean = v.asObject.exists: o =>
     def num(k: String) = o(k).flatMap(_.asNumber).map(_.toDouble)
     num("count").contains(0.0) || num("referenceCount").contains(0.0) ||
-    o("found").contains(J.bool(false))
+    o("found").contains(Json.False)
 
   private[mcp] def coverageHint(c: SemanticIndex.Coverage): String =
     s"0 results, but ${c.sources - c.indexed} of ${c.sources} Scala source files are not in the " +
@@ -126,7 +126,7 @@ private[mcp] object McpToolsSupport:
   private[mcp] def withCoverageHint(c: SemanticIndex.Coverage)(v: Json): Json =
     v.asObject match
       case Some(o) if isEmptyResult(v) =>
-        J.objOf(o.toList ++ List("coverageHint" -> J.str(coverageHint(c))))
+        Json.fromJsonObject(o.add("coverageHint", Json.fromString(coverageHint(c))))
       case _ => v
 
   private[mcp] def round2(d: Double): Double = math.round(d * 100.0) / 100.0
@@ -160,35 +160,6 @@ private[mcp] object McpToolsSupport:
   ): (Analyzer, Boolean) =
     diskPcAnalyzer(az, root, uri).fold((az, false))((_, true))
 
-  private[mcp] def usageHitJson(hit: UsageHit): Json =
-    jobj(
-      Some("location" -> J.str(loc(hit.location))),
-      opt(hit.context.nonEmpty, "context" -> strs(hit.context))
-    )
-
-  private[mcp] def memberJson(mi: MemberInfo): Json =
-    jobj(
-      Some("name" -> J.str(mi.displayName)),
-      Some("kind" -> J.str(mi.kind.value)),
-      Some("symbol" -> J.str(mi.symbol)),
-      Some("from" -> J.str(mi.declaredIn.displayName))
-    )
-
-  private[mcp] def refs(rs: List[SymbolRef], detailed: Boolean): Json =
-    if detailed then
-      J.arrOf(
-        rs.map(r =>
-          jobj(
-            Some("symbol" -> J.str(r.symbol)),
-            Some("name" -> J.str(r.displayName)),
-            Some("kind" -> J.str(r.kind.value))
-          )
-        )
-      )
-    else strs(rs.map(_.displayName))
-
-  private[mcp] def strs(xs: Iterable[String]): Json = J.arrOf(xs.map(J.str(_)))
-
   /** Sanitize a module name into a mermaid-safe node id (alphanumerics, `_`, `-` only). */
   private[mcp] def mermaidNodeId(module: String): String =
     module.replaceAll("[^A-Za-z0-9_-]", "_")
@@ -207,144 +178,10 @@ private[mcp] object McpToolsSupport:
     }
     ("graph TD" :: lines).mkString("\n")
 
-  /** A section predicate from an optional `include` array: absent → keep all sections; present →
-    * keep only the named ones.
-    */
-  private[mcp] def includeWant(a: Json): String => Boolean =
-    includeWant(a.obj.get("include").map(_.arr.iterator.map(_.str).toList))
-
   /** Which sections to return: all when `include` is absent, else exactly the listed ones. */
   private[mcp] def includeWant(include: Option[List[String]]): String => Boolean =
     val wanted = include.map(_.toSet)
     section => wanted.forall(_.contains(section))
-
-  /** Build an object from optional fields, dropping the absent ones (token discipline). */
-  private[mcp] def jobj(fields: Option[(String, Json)]*): Json =
-    J.objOf(fields.flatten)
-
-  private[mcp] def opt(
-      cond: Boolean,
-      field: => (String, Json)
-  ): Option[(String, Json)] =
-    if cond then Some(field) else None
-
-  // --- argument + schema helpers --------------------------------------------
-
-  private[mcp] def argStr(a: Json, k: String): String = a.obj.get(k).map(_.str).getOrElse("")
-  private[mcp] def argInt(a: Json, k: String, d: Int): Int =
-    a.obj.get(k).map(_.num.toInt).getOrElse(d)
-  private[mcp] def argBool(a: Json, k: String, d: Boolean): Boolean =
-    a.obj.get(k).map(_.bool).getOrElse(d)
-
-  private[mcp] def validatedArg[A](result: Either[String, A]): A =
-    result.fold(error, identity)
-
-  private[mcp] def argRefinedString[A](a: Json, k: String)(
-      from: String => Either[String, A]
-  ): A =
-    validatedArg(from(argStr(a, k)))
-
-  private[mcp] def argRefinedString[A](
-      a: Json,
-      k: String,
-      default: String
-  )(from: String => Either[String, A]): A =
-    val raw = argStr(a, k)
-    validatedArg(from(if raw.isEmpty then default else raw))
-
-  private[mcp] def argRefinedInt[A](
-      a: Json,
-      k: String,
-      default: Int
-  )(from: (Int, String) => Either[String, A]): A =
-    validatedArg(from(argInt(a, k, default), k))
-
-  private[mcp] def argSymbol(a: Json, k: String): SemanticDbSymbol =
-    argRefinedString(a, k)(SemanticDbSymbol.from)
-
-  private[mcp] def argMethodSymbol(a: Json, k: String): MethodSymbol =
-    argRefinedString(a, k)(MethodSymbol.from)
-
-  private[mcp] def argTypeSymbol(a: Json, k: String): TypeSymbol =
-    argRefinedString(a, k)(TypeSymbol.from)
-
-  private[mcp] def argPackageSymbol(a: Json, k: String): PackageSymbol =
-    argRefinedString(a, k)(PackageSymbol.from)
-
-  private[mcp] def argUri(a: Json, k: String): DocumentUri =
-    argRefinedString(a, k)(DocumentUri.from)
-
-  /** A `files` entry's `ranges`: `[[startLine, endLineExclusive], …]`, 0-based. Absent, empty, or
-    * made only of malformed pairs, it is empty — which every caller reads as "the whole file".
-    */
-  private[mcp] def argRanges(entry: Json): Seq[(Int, Int)] =
-    entry.obj.get("ranges").toSeq.flatMap(_.arr).flatMap { r =>
-      val pair = r.arr.toVector.map(_.num.toInt)
-      (pair.lift(0), pair.lift(1)) match
-        case (Some(from), Some(until)) => Some((from, until))
-        case _                         => None
-    }
-
-  private[mcp] def argIdentifier(a: Json, k: String): ScalaIdentifier =
-    argRefinedString(a, k)(ScalaIdentifier.from)
-
-  private[mcp] def argIdentifier(a: Json, k: String, default: String): ScalaIdentifier =
-    argRefinedString(a, k, default)(ScalaIdentifier.from)
-
-  private[mcp] def argNonNegativeInt(a: Json, k: String, default: Int): NonNegativeInt =
-    argRefinedInt(a, k, default)(NonNegativeInt.from)
-
-  private[mcp] def argPositiveInt(a: Json, k: String, default: Int): PositiveInt =
-    argRefinedInt(a, k, default)(PositiveInt.from)
-
-  private[mcp] def argPosition(
-      a: Json,
-      lineKey: String,
-      characterKey: String
-  ): SourcePosition =
-    SourcePosition
-      .from(argInt(a, lineKey, 0), argInt(a, characterKey, 0))
-      .fold(error, identity)
-
-  private[mcp] def argRange(a: Json): SourceRange =
-    SourceRange
-      .from(
-        argInt(a, "startLine", 0),
-        argInt(a, "startCharacter", 0),
-        argInt(a, "endLine", 0),
-        argInt(a, "endCharacter", 0)
-      )
-      .fold(error, identity)
-
-  private[mcp] def argDimension(a: Json, k: String): StructureDimension =
-    argRefinedString(a, k)(StructureDimension.from)
-
-  private[mcp] def argSort(a: Json, k: String): StructureSort =
-    argRefinedString(a, k)(StructureSort.from)
-
-  private[mcp] def argFormat(a: Json, k: String): SourceFormat =
-    SourceFormat.from(argStr(a, k))
-  private[mcp] def argDetail(a: Json, k: String): SourceDetail =
-    SourceDetail.from(argStr(a, k))
-
-  private[mcp] def error(message: String): Nothing =
-    sys.error(message)
-
-  private[mcp] def tool(
-      name: String,
-      description: String,
-      params: List[(String, String, String)],
-      required: List[String]
-  )(run: Json => Json): Tool =
-    val props = params.map { (pname, ptype, pdesc) =>
-      pname -> (J.obj("type" -> ptype, "description" -> pdesc): Json)
-    }
-    val schema = J.obj(
-      "type" -> "object",
-      "properties" -> J.objOf(props),
-      "required" -> strs(required)
-    )
-    Tool(name, description, schema, run)
 
 // Each group below is a physically separate class file (own bytecode/constant-pool budget) — see
 // the comment above `McpTools.all` for why per-method splitting inside one object wasn't enough.
@@ -363,31 +200,35 @@ private[mcp] object McpToolsGroupA:
         ) { a =>
           val q = a.query
           val withMetrics = a.metrics.getOrElse(false)
-          val results = az.symbols.findSymbol(
-            q,
-            validatedArg(PositiveInt.from(a.limit.getOrElse(50), "limit")),
-            a.exact.getOrElse(false),
-            a.kind,
-            a.pathFilter
-          )
-          Right(
-            FindSymbolResult(
-              query = q,
-              count = results.size,
-              symbols = results.map { r =>
-                val m =
-                  if withMetrics then az.structure.metricsOf(r.symbol).toList.headOption else None
-                SymbolHit(
-                  symbol = r.symbol,
-                  name = r.displayName,
-                  kind = r.kind.value,
-                  layer = m.map(_.combined.layer),
-                  centrality = m.map(s => round3(s.combined.centrality)),
-                  inCycle = m.flatMap(s => Option.when(s.combined.inCycle)(true))
+          PositiveInt.from(a.limit.getOrElse(50), "limit").left.map(ToolFailure(_)).flatMap {
+            limit =>
+              val results = az.symbols.findSymbol(
+                q,
+                limit,
+                a.exact.getOrElse(false),
+                a.kind,
+                a.pathFilter
+              )
+              Right(
+                FindSymbolResult(
+                  query = q,
+                  count = results.size,
+                  symbols = results.map { r =>
+                    val m =
+                      if withMetrics then az.structure.metricsOf(r.symbol).toList.headOption
+                      else None
+                    SymbolHit(
+                      symbol = r.symbol,
+                      name = r.displayName,
+                      kind = r.kind.value,
+                      layer = m.map(_.combined.layer),
+                      centrality = m.map(s => round3(s.combined.centrality)),
+                      inCycle = m.flatMap(s => Option.when(s.combined.inCycle)(true))
+                    )
+                  }
                 )
-              }
-            )
-          )
+              )
+          }
         }
       ),
       toolDef(
@@ -405,52 +246,57 @@ private[mcp] object McpToolsGroupA:
             "reads — the sites a plain type-reference search silently omits. Narrow that section " +
             "with `related`, or pass an empty array to drop it."
         ) { a =>
-          val symbol = validatedArg(SemanticDbSymbol.from(a.symbol))
-          val limit = validatedArg(PositiveInt.from(a.limit.getOrElse(100), "limit"))
-          val offset = validatedArg(NonNegativeInt.from(a.offset.getOrElse(0), "offset"))
-          val want = includeWant(a.include)
-          val contextLines =
-            validatedArg(NonNegativeInt.from(a.contextLines.getOrElse(0), "contextLines")).value
-          val relatedKinds = a.related.map(_.toSet)
-          val u = az.symbols.findUsages(symbol, a.pathFilter, relatedKinds)
-          val page = u.references.slice(offset.value, offset.value + limit.value)
-          val definitionsWithContext =
-            if contextLines > 0 then SourceContext.withContext(root, u.definitions, contextLines)
-            else Nil
-          val referencesWithContext =
-            if contextLines > 0 then SourceContext.withContext(root, page, contextLines) else Nil
-          val relatedGroups = u.related.map { g =>
-            val locs = g.locations.take(limit.value)
-            RelatedGroup(
-              kind = g.kind,
-              symbol = g.symbol,
-              locationCount = g.locations.size,
-              locations = locs.map(loc),
-              hits = Option.when(contextLines > 0)(
-                SourceContext.withContext(root, locs, contextLines).map(usageHitOut)
+          (for
+            symbol <- SemanticDbSymbol.from(a.symbol)
+            limit <- PositiveInt.from(a.limit.getOrElse(100), "limit")
+            offset <- NonNegativeInt.from(a.offset.getOrElse(0), "offset")
+            contextLines <- NonNegativeInt.from(a.contextLines.getOrElse(0), "contextLines")
+          yield (symbol, limit, offset, contextLines.value)).left.map(ToolFailure(_)).flatMap {
+            (symbol, limit, offset, contextLines) =>
+              val want = includeWant(a.include)
+              val relatedKinds = a.related.map(_.toSet)
+              val u = az.symbols.findUsages(symbol, a.pathFilter, relatedKinds)
+              val page = u.references.slice(offset.value, offset.value + limit.value)
+              val definitionsWithContext =
+                if contextLines > 0 then
+                  SourceContext.withContext(root, u.definitions, contextLines)
+                else Nil
+              val referencesWithContext =
+                if contextLines > 0 then SourceContext.withContext(root, page, contextLines)
+                else Nil
+              val relatedGroups = u.related.map { g =>
+                val locs = g.locations.take(limit.value)
+                RelatedGroup(
+                  kind = g.kind,
+                  symbol = g.symbol,
+                  locationCount = g.locations.size,
+                  locations = locs.map(loc),
+                  hits = Option.when(contextLines > 0)(
+                    SourceContext.withContext(root, locs, contextLines).map(usageHitOut)
+                  )
+                )
+              }
+              Right(
+                FindUsagesResult(
+                  symbol = symbol.value,
+                  name = u.displayName,
+                  definitions = Option
+                    .when(want("definitions") && u.definitions.nonEmpty)(u.definitions.map(loc)),
+                  referenceCount = u.references.size,
+                  references = Option.when(want("references") && page.nonEmpty)(page.map(loc)),
+                  nextOffset = Option.when(
+                    want("references") && offset.value + limit.value < u.references.size
+                  )(offset.value + limit.value),
+                  definitionsWithContext = Option.when(
+                    want("definitions") && definitionsWithContext.nonEmpty
+                  )(definitionsWithContext.map(usageHitOut)),
+                  referencesWithContext = Option.when(
+                    want("references") && referencesWithContext.nonEmpty
+                  )(referencesWithContext.map(usageHitOut)),
+                  related = Option.when(relatedGroups.nonEmpty)(relatedGroups)
+                )
               )
-            )
           }
-          Right(
-            FindUsagesResult(
-              symbol = symbol.value,
-              name = u.displayName,
-              definitions =
-                Option.when(want("definitions") && u.definitions.nonEmpty)(u.definitions.map(loc)),
-              referenceCount = u.references.size,
-              references = Option.when(want("references") && page.nonEmpty)(page.map(loc)),
-              nextOffset = Option.when(
-                want("references") && offset.value + limit.value < u.references.size
-              )(offset.value + limit.value),
-              definitionsWithContext = Option.when(
-                want("definitions") && definitionsWithContext.nonEmpty
-              )(definitionsWithContext.map(usageHitOut)),
-              referencesWithContext = Option.when(
-                want("references") && referencesWithContext.nonEmpty
-              )(referencesWithContext.map(usageHitOut)),
-              related = Option.when(relatedGroups.nonEmpty)(relatedGroups)
-            )
-          )
         }
       ),
       toolDef(
@@ -465,35 +311,37 @@ private[mcp] object McpToolsGroupA:
             "and overlays it on the index so types referenced from other files still resolve. (The " +
             "server must have been started with a classpath for `source` to take effect.)"
         ) { a =>
-          ToolResults.lookup(SymbolResolution.methodOrTerm(az, root, a.symbol)) { symbol =>
-            val engine = (a.uri, a.source) match
-              case (Some(u), Some(src)) =>
-                val uri = validatedArg(DocumentUri.from(u))
-                az.withBuffer(root.resolve(uri.value).toUri, src, uri.value)
-              case _ => az
-            engine.symbols.methodOrTermSignature(symbol) match
-              case None    => Lookup.Missing(symbol.value)
-              case Some(m) =>
-                val detailed = a.detailed.getOrElse(false)
-                Lookup.Found(
-                  MethodSignatureResult(
-                    symbol = symbol.value,
-                    signature = m.rendered,
-                    typeParameters =
-                      Option.when(detailed && m.typeParameters.nonEmpty)(m.typeParameters.toList),
-                    parameterLists = Option.when(detailed && m.parameterLists.nonEmpty)(
-                      m.parameterLists.toList.map(pl =>
-                        ParameterListOut(
-                          pl.isImplicit,
-                          pl.parameters.toList.map(p =>
-                            ParameterOut(p.name, p.tpe, Option.when(p.isImplicit)(true))
+          val bufferUri = a.uri.filter(_ => a.source.isDefined).traverse(DocumentUri.from)
+          bufferUri.left.map(ToolFailure(_)).flatMap { bufferUri =>
+            ToolResults.lookup(SymbolResolution.methodOrTerm(az, root, a.symbol)) { symbol =>
+              val engine = (bufferUri, a.source) match
+                case (Some(uri), Some(src)) =>
+                  az.withBuffer(root.resolve(uri.value).toUri, src, uri.value)
+                case _ => az
+              engine.symbols.methodOrTermSignature(symbol) match
+                case None    => Lookup.Missing(symbol.value)
+                case Some(m) =>
+                  val detailed = a.detailed.getOrElse(false)
+                  Lookup.Found(
+                    MethodSignatureResult(
+                      symbol = symbol.value,
+                      signature = m.rendered,
+                      typeParameters =
+                        Option.when(detailed && m.typeParameters.nonEmpty)(m.typeParameters.toList),
+                      parameterLists = Option.when(detailed && m.parameterLists.nonEmpty)(
+                        m.parameterLists.toList.map(pl =>
+                          ParameterListOut(
+                            pl.isImplicit,
+                            pl.parameters.toList.map(p =>
+                              ParameterOut(p.name, p.tpe, Option.when(p.isImplicit)(true))
+                            )
                           )
                         )
-                      )
-                    ),
-                    returnType = Option.when(detailed)(m.returnType)
+                      ),
+                      returnType = Option.when(detailed)(m.returnType)
+                    )
                   )
-                )
+            }
           }
         }
       ),
@@ -830,16 +678,17 @@ private[mcp] object McpToolsGroupB:
           "The given/implicit definitions in the index that produce a wanted type (by symbol) — implicit " +
             "resolution that text search cannot do. `chosen` is set when exactly one candidate applies."
         ) { a =>
-          val typeSymbol = validatedArg(TypeSymbol.from(a.`type`))
-          val r = az.implicits.resolveImplicits(typeSymbol)
-          Right(
-            ResolveImplicitsResult(
-              `type` = typeSymbol.value,
-              chosen = r.chosen.map(_.symbol),
-              candidates =
-                r.candidates.toList.map(c => ImplicitCandidateOut(c.target.symbol, c.tpe))
+          TypeSymbol.from(a.`type`).left.map(ToolFailure(_)).flatMap { typeSymbol =>
+            val r = az.implicits.resolveImplicits(typeSymbol)
+            Right(
+              ResolveImplicitsResult(
+                `type` = typeSymbol.value,
+                chosen = r.chosen.map(_.symbol),
+                candidates =
+                  r.candidates.toList.map(c => ImplicitCandidateOut(c.target.symbol, c.tpe))
+              )
             )
-          )
+          }
         }
       ),
       toolDef(
@@ -848,22 +697,24 @@ private[mcp] object McpToolsGroupB:
           "The givens that produce a type, plus the implicit dependencies they transitively pull in — " +
             "follows implicit resolution across givens, step by step."
         ) { a =>
-          val typeSymbol = validatedArg(TypeSymbol.from(a.`type`))
-          val chain = az.implicits.traceImplicitChain(typeSymbol, a.appliedType.filter(_.nonEmpty))
-          Right(
-            ImplicitChainResult(
-              `type` = typeSymbol.value,
-              appliedType = a.appliedType,
-              steps = chain.steps.toList.map(st =>
-                ImplicitStepOut(
-                  st.target.displayName,
-                  st.tpe,
-                  Option.when(st.dependsOn.nonEmpty)(st.dependsOn.toList)
-                )
-              ),
-              resolved = chain.resolved.map(ImplicitTreeOut.from)
+          TypeSymbol.from(a.`type`).left.map(ToolFailure(_)).flatMap { typeSymbol =>
+            val chain =
+              az.implicits.traceImplicitChain(typeSymbol, a.appliedType.filter(_.nonEmpty))
+            Right(
+              ImplicitChainResult(
+                `type` = typeSymbol.value,
+                appliedType = a.appliedType,
+                steps = chain.steps.toList.map(st =>
+                  ImplicitStepOut(
+                    st.target.displayName,
+                    st.tpe,
+                    Option.when(st.dependsOn.nonEmpty)(st.dependsOn.toList)
+                  )
+                ),
+                resolved = chain.resolved.map(ImplicitTreeOut.from)
+              )
             )
-          )
+          }
         }
       ),
       toolDef(
@@ -873,22 +724,25 @@ private[mcp] object McpToolsGroupB:
             "(pass `detailed` for edge locations). Use for reachability / how A reaches B — for direct " +
             "callers of a single method, use find_usages."
         ) { a =>
-          val p = az.callGraph.callPath(
-            validatedArg(MethodSymbol.from(a.from)),
-            validatedArg(MethodSymbol.from(a.to))
-          )
-          val reachable = p.path.nonEmpty
-          Right(
-            CallPathResult(
-              from = p.from.displayName,
-              to = p.to.displayName,
-              reachable = reachable,
-              path = Option.when(reachable)(p.path.toList.map(_.displayName)),
-              edges = Option.when(a.detailed.getOrElse(false) && p.edges.nonEmpty)(
-                p.edges.toList.map(e => s"${e.from.displayName}->${e.to.displayName}@${loc(e.at)}")
+          (for
+            from <- MethodSymbol.from(a.from)
+            to <- MethodSymbol.from(a.to)
+          yield (from, to)).left.map(ToolFailure(_)).flatMap { (from, to) =>
+            val p = az.callGraph.callPath(from, to)
+            val reachable = p.path.nonEmpty
+            Right(
+              CallPathResult(
+                from = p.from.displayName,
+                to = p.to.displayName,
+                reachable = reachable,
+                path = Option.when(reachable)(p.path.toList.map(_.displayName)),
+                edges = Option.when(a.detailed.getOrElse(false) && p.edges.nonEmpty)(
+                  p.edges.toList
+                    .map(e => s"${e.from.displayName}->${e.to.displayName}@${loc(e.at)}")
+                )
               )
             )
-          )
+          }
         }
       ),
       toolDef(
@@ -900,21 +754,24 @@ private[mcp] object McpToolsGroupB:
             "are broken: a recursive call appears as a leaf with no further children. Use `call_path` to " +
             "find a shortest path between two specific methods."
         ) { a =>
-          val symbol = validatedArg(MethodSymbol.from(a.symbol))
-          val direction = a.direction match
-            case Some("callers") => "callers"
-            case _               => "callees"
-          val depth = validatedArg(PositiveInt.from(a.depth.getOrElse(3), "depth"))
-          val h = az.callGraph.callHierarchy(symbol, depth, direction)
-          Right(
-            CallHierarchyResult(
-              symbol = h.symbol,
-              name = h.displayName,
-              direction = h.direction,
-              depth = h.depth,
-              hierarchy = CallNodeOut.from(h.root)
+          (for
+            symbol <- MethodSymbol.from(a.symbol)
+            depth <- PositiveInt.from(a.depth.getOrElse(3), "depth")
+          yield (symbol, depth)).left.map(ToolFailure(_)).flatMap { (symbol, depth) =>
+            val direction = a.direction match
+              case Some("callers") => "callers"
+              case _               => "callees"
+            val h = az.callGraph.callHierarchy(symbol, depth, direction)
+            Right(
+              CallHierarchyResult(
+                symbol = h.symbol,
+                name = h.displayName,
+                direction = h.direction,
+                depth = h.depth,
+                hierarchy = CallNodeOut.from(h.root)
+              )
             )
-          )
+          }
         }
       )
     )

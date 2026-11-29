@@ -124,7 +124,7 @@ object AnalysisCodecs:
       p.symbol,
       renaming(p),
       p.editCount,
-      p.edits.map(e => editRange(e.uri, e.range))
+      p.edits.map(e => api.Locations.formatEdit(e.uri, e.range))
     )
 
   /** The wire shape of a batch of renames, with the edit ranges that conflict. */
@@ -132,10 +132,14 @@ object AnalysisCodecs:
     api.BatchRenamePlanResult(
       perSymbol = b.perSymbol.map(p => api.RenameSummary(p.symbol, renaming(p), p.editCount)),
       combinedEditCount = b.combinedEdits.size,
-      combinedEdits = b.combinedEdits.map(e => editRange(e.uri, e.range)),
+      combinedEdits = b.combinedEdits.map(e => api.Locations.formatEdit(e.uri, e.range)),
       conflictCount = b.conflicts.size,
-      conflicts = nonEmpty(b.conflicts)(c =>
-        api.RenameConflict(editRange(c.uriA, c.rangeA), editRange(c.uriB, c.rangeB), c.reason)
+      conflicts = api.OptionalList.of(b.conflicts)(c =>
+        api.RenameConflict(
+          api.Locations.formatEdit(c.uriA, c.rangeA),
+          api.Locations.formatEdit(c.uriB, c.rangeB),
+          c.reason
+        )
       )
     )
 
@@ -147,8 +151,8 @@ object AnalysisCodecs:
       move = s"${p.fromFqn} -> ${p.toFqn}",
       definition = p.definition.map(api.Locations.format),
       referenceCount = p.references.size,
-      references = nonEmpty(p.references)(api.Locations.format),
-      imports = nonEmpty(p.imports)(i =>
+      references = api.OptionalList.of(p.references)(api.Locations.format),
+      imports = api.OptionalList.of(p.imports)(i =>
         api.ImportEdit(i.uri, present(i.removeImport), present(i.addImport))
       )
     )
@@ -160,19 +164,12 @@ object AnalysisCodecs:
       enclosingMethod = p.enclosingMethod.map(_.displayName),
       signature = p.signature,
       call = p.call,
-      parameters = nonEmpty(p.parameters)(b => s"${b.name}: ${b.tpe}"),
-      returns = nonEmpty(p.returns)(b => s"${b.name}: ${b.tpe}"),
+      parameters = api.OptionalList.of(p.parameters)(b => s"${b.name}: ${b.tpe}"),
+      returns = api.OptionalList.of(p.returns)(b => s"${b.name}: ${b.tpe}"),
       returnType = p.returnType
     )
 
-  /** `uri:line:startCol-endCol` (0-based): the start line, and the columns the edit spans. */
-  private def editRange(uri: String, r: model.Range): String =
-    s"$uri:${r.start.line}:${r.start.character}-${r.end.character}"
-
   private def renaming(p: model.RenamePlan): String = s"${p.fromName} -> ${p.toName}"
-
-  private def nonEmpty[A, B](xs: List[A])(f: A => B): Option[List[B]] =
-    Option.when(xs.nonEmpty)(xs.map(f))
 
   /** Why a PC-fallback answer about `uri` may have gaps (`pcFallbackHint` on the wire). */
   def pcFallbackHint(uri: String): String =

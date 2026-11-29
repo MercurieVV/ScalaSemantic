@@ -110,8 +110,14 @@ object OutputSchema:
               .map(f => J.str(f.name.name): Json)
             val o = J.obj("type" -> "object", "properties" -> props)
             if req.nonEmpty then o.withFields(List("required" -> J.arrOf(req))) else o
-          case SchemaType.SArray(el)          => J.obj("type" -> "array", "items" -> emit(el, rec))
-          case SchemaType.SOption(el)         => emit(el, rec)
+          case SchemaType.SArray(el) =>
+            // `{}` (any value) is what JSON Schema assumes for absent `items`: leave it out.
+            val items = emit(el, rec)
+            if items == J.obj() then J.obj("type" -> "array")
+            else J.obj("type" -> "array", "items" -> items)
+          case SchemaType.SOption(el) => emit(el, rec)
+          // tapir's `Schema.any`: a union of no alternatives stands for any JSON value.
+          case SchemaType.SCoproduct(Nil, _)  => J.obj()
           case SchemaType.SCoproduct(subs, _) =>
             J.obj("oneOf" -> J.arrOf(subs.map(emit(_, rec))))
           case _: SchemaType.SString[?]         => J.obj("type" -> "string")

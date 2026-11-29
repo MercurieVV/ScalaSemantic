@@ -72,19 +72,20 @@ final class PlanService(val ctx: AnalysisContext):
     * shared call site, not a range overlap) is out of scope — only literal edit-range overlaps are
     * checked.
     *
-    * `Left` carries why the first entry (in request order) with an invalid `symbol` or `newName`
-    * was rejected; no plan is made then.
+    * Every entry is validated before any plan is made. `Left` carries why the first entry (in
+    * request order) with an invalid `symbol` or `newName` was rejected; no plan is made then.
     */
   def batchRenamePlan(renames: List[RenameRequest]): Either[String, BatchRenamePlan] =
     renames
-      .foldRight[Either[String, List[RenamePlan]]](Right(Nil)) { (r, rest) =>
-        for
-          symbol <- SemanticDbSymbol.from(r.symbol)
-          newName <- ScalaIdentifier.from(r.newName)
-          plans <- rest
-        yield renamePlan(symbol, newName) :: plans
+      .foldRight[Either[String, List[(SemanticDbSymbol, ScalaIdentifier)]]](Right(Nil)) {
+        (r, rest) =>
+          for
+            symbol <- SemanticDbSymbol.from(r.symbol)
+            newName <- ScalaIdentifier.from(r.newName)
+            valid <- rest
+          yield (symbol, newName) :: valid
       }
-      .map(combine)
+      .map(valid => combine(valid.map((symbol, newName) => renamePlan(symbol, newName))))
 
   /** One batch's plans combined: all their edits, less every edit overlapping another plan's. */
   private def combine(plans: List[RenamePlan]): BatchRenamePlan =

@@ -986,66 +986,67 @@ object Mcp:
   private[mcp] def setWorkspaceRootTool(
       log: String => Unit
   ): Tool =
-    TypedTool.withArgs[SetWorkspaceRootArgs](
+    TypedTool.of[SetWorkspaceRootArgs, WorkspaceRootResult](
       "set_workspace_root",
       "Update the stateful current workspace root for semantic analysis. Relocates the indexed root dynamically."
     ) { args =>
-      val rawPath = args.path
-      if (rawPath.trim.isEmpty) {
-        sys.error("path parameter cannot be empty")
-      }
-      val targetPath = Paths.get(rawPath)
-      val resolvedPath =
-        (if (targetPath.isAbsolute) targetPath else currentRoot.resolve(targetPath)).normalize().nn
-
-      if (!Files.exists(resolvedPath)) {
-        sys.error(s"Path does not exist: $resolvedPath")
-      }
-      if (!Files.isDirectory(resolvedPath)) {
-        sys.error(s"Path is not a directory: $resolvedPath")
-      }
-
-      val diskFingerprint = ProjectIndex.fingerprint(resolvedPath)
-      val stale = Option(stateCache.get(resolvedPath)).exists(_.fingerprint != diskFingerprint)
-      if (stale) {
-        log(
-          s"Stale index detected for $resolvedPath (semanticdb files changed on disk); rebuilding"
+      for
+        rawPath <- Either.cond(
+          args.path.trim.nonEmpty,
+          args.path,
+          ToolFailure("path parameter cannot be empty")
         )
-        stateCache.remove(resolvedPath)
-      }
-      val isCached = !stale && stateCache.containsKey(resolvedPath)
-      val newState = stateCache.computeIfAbsent(
-        resolvedPath,
-        r => {
-          log(s"Initializing Analyzer for new workspace root: $r")
-          stateFactory.get()(r)
+        resolvedPath <- existingDirectory(Paths.get(rawPath))
+      yield
+        val diskFingerprint = ProjectIndex.fingerprint(resolvedPath)
+        val stale = Option(stateCache.get(resolvedPath)).exists(_.fingerprint != diskFingerprint)
+        if (stale) {
+          log(
+            s"Stale index detected for $resolvedPath (semanticdb files changed on disk); rebuilding"
+          )
+          stateCache.remove(resolvedPath)
         }
-      )
+        val isCached = !stale && stateCache.containsKey(resolvedPath)
+        val newState = stateCache.computeIfAbsent(
+          resolvedPath,
+          r => {
+            log(s"Initializing Analyzer for new workspace root: $r")
+            stateFactory.get()(r)
+          }
+        )
 
-      activateState(newState)
-
-      J.obj(
-        "root" -> J.str(resolvedPath.toString),
-        "cached" -> J.bool(isCached),
-        "classpath" -> newState.classpathSource.fold[Json](Json.Null)(J.str(_)),
-        "semanticdbFileCount" -> J.num(newState.fingerprint.fileCount),
-        "semanticdbNewestMtime" -> J.str(
-          java.time.Instant.ofEpochMilli(newState.fingerprint.newestMtimeMillis).toString
-        ),
-        "coverage" -> coverageJson(newState.coverage)
-      )
+        activateState(newState)
+        workspaceRoot(resolvedPath, Some(newState)).copy(cached = Some(isCached))
     }
+
+  /** `path` resolved against the current root, when it names an existing directory. */
+  private def existingDirectory(path: Path): Either[ToolFailure, Path] =
+    val resolved = (if (path.isAbsolute) path else currentRoot.resolve(path)).normalize().nn
+    if !Files.exists(resolved) then Left(ToolFailure(s"Path does not exist: $resolved"))
+    else if !Files.isDirectory(resolved) then
+      Left(ToolFailure(s"Path is not a directory: $resolved"))
+    else Right(resolved)
+
+  /** The workspace-root answer for `root` and the index `st` loaded for it (`None`: none yet). */
+  private def workspaceRoot(root: Path, st: Option[McpState]): WorkspaceRootResult =
+    WorkspaceRootResult(
+      root = root.toString,
+      cached = None,
+      classpath = st.flatMap(_.classpathSource),
+      semanticdbFileCount = st.map(_.fingerprint.fileCount),
+      semanticdbNewestMtime =
+        st.map(s => java.time.Instant.ofEpochMilli(s.fingerprint.newestMtimeMillis).toString),
+      coverage = indexCoverage(st.fold(SemanticIndex.Coverage.empty)(_.coverage)),
+      compileOutput = None,
+      compileError = None
+    )
 
   /** How much of the project's Scala source the loaded index covers. Informational on its own —
     * standalone scripts and files outside the build are legitimately unindexed — but it is what
     * turns an empty result into "possibly a coverage gap" rather than "does not exist" (#291).
     */
-  private[mcp] def coverageJson(c: SemanticIndex.Coverage): Json =
-    obj(
-      "sources" -> J.num(c.sources),
-      "indexed" -> J.num(c.indexed),
-      "unindexed" -> J.arrOf(c.unindexed.map(J.str(_)))
-    )
+  private[mcp] def indexCoverage(c: SemanticIndex.Coverage): IndexCoverage =
+    IndexCoverage(c.sources, c.indexed, c.unindexed.toList)
 
   /** The build command that would populate `root`'s SemanticDB, auto-detected from files on disk —
     * mirrors the detection `LauncherSetup.ensureSemanticdbConfig` uses when writing the SemanticDB
@@ -1104,60 +1105,25 @@ object Mcp:
   private[mcp] def refreshWorkspaceTool(
       log: String => Unit
   ): Tool =
-    TypedTool.withArgs[RefreshWorkspaceArgs](
+    TypedTool.of[RefreshWorkspaceArgs, WorkspaceRootResult](
       "refresh_workspace",
       "Force-rebuild the semantic index for the current (or given) workspace root, dropping any cached copy. Not needed after a normal recompile — every tool call re-checks the *.semanticdb files on disk and rebuilds itself. Use this only to force a rebuild the on-disk check cannot see, or to rebuild a root other than the active one. Pass compile=true to also run the project's build compile task first (mill/sbt/scala-cli, auto-detected) — use this when the index is empty or stale and you have no other way to run the build yourself (e.g. a session that cannot shell out)."
     ) { args =>
       val rawPath = args.path.getOrElse("")
       val targetPath = if (rawPath.trim.isEmpty) currentRoot else Paths.get(rawPath)
-      val resolvedPath =
-        (if (targetPath.isAbsolute) targetPath else currentRoot.resolve(targetPath)).normalize().nn
-
-      if (!Files.exists(resolvedPath)) {
-        sys.error(s"Path does not exist: $resolvedPath")
+      existingDirectory(targetPath).map { resolvedPath =>
+        val doCompile = args.compile.getOrElse(false)
+        val compileResult = if (doCompile) Some(runCompile(resolvedPath, log)) else None
+        val newState = rebuildState(resolvedPath, "forced by refresh_workspace", log)
+        workspaceRoot(resolvedPath, Some(newState)).copy(
+          compileOutput = compileResult.flatMap(_.toOption),
+          compileError = compileResult.flatMap(_.left.toOption)
+        )
       }
-      if (!Files.isDirectory(resolvedPath)) {
-        sys.error(s"Path is not a directory: $resolvedPath")
-      }
-
-      val doCompile = args.compile.getOrElse(false)
-      val compileResult = if (doCompile) Some(runCompile(resolvedPath, log)) else None
-
-      val newState = rebuildState(resolvedPath, "forced by refresh_workspace", log)
-
-      val base = Seq(
-        "root" -> J.str(resolvedPath.toString),
-        "classpath" -> newState.classpathSource.fold[Json](Json.Null)(J.str(_)),
-        "semanticdbFileCount" -> J.num(newState.fingerprint.fileCount),
-        "semanticdbNewestMtime" -> J.str(
-          java.time.Instant.ofEpochMilli(newState.fingerprint.newestMtimeMillis).toString
-        ),
-        "coverage" -> coverageJson(newState.coverage)
-      )
-      val withCompile = compileResult match
-        case None               => base
-        case Some(Right(out))   => base :+ ("compileOutput" -> J.str(out))
-        case Some(Left(errMsg)) => base :+ ("compileError" -> J.str(errMsg))
-      J.objOf(withCompile)
     }
 
   private[mcp] def getWorkspaceRootTool: Tool =
-    McpToolsSupport.tool(
+    TypedTool.of[NoArgs, WorkspaceRootResult](
       "get_workspace_root",
-      "Get the current stateful workspace root path.",
-      Nil,
-      Nil
-    ) { _ =>
-      val cp = currentState.flatMap(_.classpathSource).fold[Json](Json.Null)(J.str(_))
-      val fp = currentState.map(_.fingerprint)
-      val cov = currentState.map(_.coverage).getOrElse(SemanticIndex.Coverage.empty)
-      J.obj(
-        "root" -> J.str(currentRoot.toString),
-        "classpath" -> cp,
-        "coverage" -> coverageJson(cov),
-        "semanticdbFileCount" -> fp.fold[Json](Json.Null)(f => J.num(f.fileCount)),
-        "semanticdbNewestMtime" -> fp.fold[Json](Json.Null)(f =>
-          J.str(java.time.Instant.ofEpochMilli(f.newestMtimeMillis).toString)
-        )
-      )
-    }
+      "Get the current stateful workspace root path."
+    )(_ => Right(workspaceRoot(currentRoot, currentState)))
