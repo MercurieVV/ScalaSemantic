@@ -4,6 +4,7 @@ import com.github.mercurievv.scalasemantic.model.OutlineEntry
 import com.github.mercurievv.scalasemantic.model.RenderedFile
 import com.github.mercurievv.scalasemantic.model.RenderedRange
 import com.github.mercurievv.scalasemantic.model.RenderedView
+import com.github.mercurievv.scalasemantic.model.TextMatch
 import io.circe.Encoder
 import sttp.tapir.Schema
 import sttp.tapir.Schema.annotations.description
@@ -32,6 +33,9 @@ final case class SearchHit(
     @description("the matching line's text") text: String
 ) derives Encoder.AsObject,
       Schema
+
+object SearchHit:
+  def from(m: TextMatch): SearchHit = SearchHit(m.uri, m.line, m.text)
 
 final case class SearchTextResult(
     @description("the query as given") query: String,

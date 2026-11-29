@@ -5,7 +5,7 @@ import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.model.InputTypes.*
 import com.github.mercurievv.scalasemantic.wire.api
 import com.github.mercurievv.scalasemantic.wire.api.*
-import ToolResults.{toolDef, loc}
+import ToolResults.{toolDef, loc, toolFailure}
 
 /** The call-graph tools: whether one method reaches another, a method's callers/callees and where a
   * value flows (engine side: `CallGraphService`).
@@ -24,7 +24,7 @@ private[mcp] object CallGraphTools:
           (for
             from <- MethodSymbol.from(a.from)
             to <- MethodSymbol.from(a.to)
-          yield (from, to)).left.map(ToolFailure(_)).flatMap { (from, to) =>
+          yield (from, to)).toolFailure.flatMap { (from, to) =>
             val p = az.callGraph.callPath(from, to)
             val reachable = p.path.nonEmpty
             Right(
@@ -54,7 +54,7 @@ private[mcp] object CallGraphTools:
           (for
             symbol <- MethodSymbol.from(a.symbol)
             depth <- PositiveInt.from(a.depth.getOrElse(3), "depth")
-          yield (symbol, depth)).left.map(ToolFailure(_)).flatMap { (symbol, depth) =>
+          yield (symbol, depth)).toolFailure.flatMap { (symbol, depth) =>
             val direction = a.direction match
               case Some("callers") => "callers"
               case _               => "callees"
@@ -90,17 +90,16 @@ private[mcp] object CallGraphTools:
         ) { a =>
           val start: Either[ToolFailure, Option[SemanticDbSymbol]] =
             a.symbol.filter(_.nonEmpty) match
-              case Some(s) => SemanticDbSymbol.from(s).left.map(ToolFailure(_)).map(Some(_))
+              case Some(s) => SemanticDbSymbol.from(s).toolFailure.map(Some(_))
               case None    =>
                 a.file
                   .filter(_.nonEmpty)
                   .fold[Either[ToolFailure, Option[SemanticDbSymbol]]](Right(None)) { f =>
                     for
-                      uri <- DocumentUri.from(f).left.map(ToolFailure(_))
+                      uri <- DocumentUri.from(f).toolFailure
                       pos <- SourcePosition
                         .from(a.line.getOrElse(0), a.column.getOrElse(0))
-                        .left
-                        .map(ToolFailure(_))
+                        .toolFailure
                     yield az.symbols
                       .typeAtPosition(uri, pos)
                       .flatMap(t => SemanticDbSymbol.from(t.symbol).toOption)
@@ -109,8 +108,7 @@ private[mcp] object CallGraphTools:
             _.fold[Either[ToolFailure, Presence[ValueFlowOut]]](Right(Presence.Absent)) { sym =>
               PositiveInt
                 .from(a.maxDepth.getOrElse(5), "maxDepth")
-                .left
-                .map(ToolFailure(_))
+                .toolFailure
                 .map(depth =>
                   Presence.Found(
                     ValueFlowOut.from(

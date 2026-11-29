@@ -46,7 +46,9 @@ object TypedTool:
 
   def encode[A](a: A)(using enc: Encoder[A]): Json = enc(a).deepDropNullValues
 
-  /** The one way a tool reports a failure: [[Mcp]] turns the exception into an `isError` result. */
+  /** The one way a tool reports a failure: [[protocol.McpServer]] turns the exception into an
+    * `isError` result.
+    */
   private def failed(f: ToolFailure): Nothing =
     sys.error(f.message)
 

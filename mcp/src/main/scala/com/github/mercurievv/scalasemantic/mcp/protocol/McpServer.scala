@@ -352,7 +352,7 @@ object McpServer:
           val initialState = stateFactory.get()(rootPath)
           ServerState.activateState(initialState)
           ServerState.stateCache.put(rootPath, initialState)
-          runLoop(root, rootPath, initialState.pcBackends, currentLog, logging)
+          runLoop(root, initialState, currentLog, logging)
       currentLog("stdin closed; shutting down")
     catch
       case t: Throwable =>
@@ -390,30 +390,21 @@ object McpServer:
           Left(s"unknown tool: $tool (have: ${builtState.tools.map(_.name).mkString(",")})")
     finally builtState.pcBackends.foreach(_.close())
 
-  /** The read/eval/write loop, parameterized over the (already-opened, optional) PC backends. Split
-    * out of [[serve]], which closes the backends when the loop ends.
+  /** The read/eval/write loop over the tools of `state`, the state [[serve]] has just activated.
+    * Split out of [[serve]], which closes the backends when the loop ends.
     */
   private def runLoop(
       root: String,
-      rootPath: Path,
-      pcBackends: Option[PcBackendPool],
+      state: McpState,
       log: String => Unit,
       logging: LogConfig
   ): Unit =
-    val tools = ServerState.currentState
-      .map(_.tools)
-      .getOrElse(
-        toolsFor(
-          Analyzer(ProjectIndex.load(root, pcBackends)),
-          rootPath
-        )
-      )
     log(
-      s"serving from '$root' with ${tools.size} tools" +
-        (if pcBackends.isEmpty then " (index-only; pass a classpath to enable live buffers)"
+      s"serving from '$root' with ${state.tools.size} tools" +
+        (if state.pcBackends.isEmpty then " (index-only; pass a classpath to enable live buffers)"
          else "")
     )
-    runLoopWithTools(tools, log, logging)
+    runLoopWithTools(state.tools, log, logging)
 
   /** The stdio JSON-RPC loop itself, over a tool list someone else chose. */
   private def runLoopWithTools(

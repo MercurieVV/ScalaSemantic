@@ -13,10 +13,10 @@ import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs.given
 import com.github.mercurievv.scalasemantic.wire.api
 import com.github.mercurievv.scalasemantic.wire.api.*
 import cats.syntax.all.*
-import ToolResults.{toolDef, round3, noSourceError}
+import ToolResults.{toolDef, noSourceError, toolFailure}
 
 /** The structure tools: module/symbol dependency metrics and cycles, code duplication, and the
-  * per-file literal, contract-clause and typed-hole views (engine side: `StructureService`).
+  * per-file literal and contract-clause views (engine side: `StructureService`).
   */
 private[mcp] object StructureTools:
 
@@ -46,7 +46,7 @@ private[mcp] object StructureTools:
           else
             a.files
               .traverse(entry =>
-                DocumentUri.from(entry.uri).left.map(ToolFailure(_)).map { uri =>
+                DocumentUri.from(entry.uri).toolFailure.map { uri =>
                   entry.source.orElse(SourceContext.readFileText(root.resolve(uri.value))) match
                     case None    => FileLiterals(uri.value, Nil, 0, Some(noSourceError(uri)))
                     case Some(t) => LiteralTokens.forFile(uri.value, t, entry.rangePairs)
@@ -82,56 +82,13 @@ private[mcp] object StructureTools:
           else
             a.files
               .traverse(entry =>
-                DocumentUri.from(entry.uri).left.map(ToolFailure(_)).map { uri =>
+                DocumentUri.from(entry.uri).toolFailure.map { uri =>
                   entry.source.orElse(SourceContext.readFileText(root.resolve(uri.value))) match
                     case None    => FileContracts(uri.value, Nil, Some(noSourceError(uri)))
                     case Some(t) => ContractClauses.forFile(uri.value, t)
                 }
               )
               .map(ContractResult(_))
-        }
-      ),
-      toolDef(
-        TypedTool.of[HoleContextArgs, OrNotFound[PcFallback[HoleContextResult]]](
-          "hole_context",
-          "Typed-hole context: the type the compiler expects at a 0-based (line, character) — a `???` " +
-            "or any expression — with `confidence` (`exact` when the enclosing code prescribes it, " +
-            "`unconstrained` when nothing does, then no candidates are guessed), and what in reach " +
-            "satisfies it: `bindings` (in-scope values that conform), `producers` (methods/companion " +
-            "members whose result fits — `match` exact or shape), `givens` (instances the compiler would " +
-            "pick) — every name is one you can write as-is at that position (qualified, e.g. " +
-            "`cats.effect.IO.unit`, when the owner is not imported), plus " +
-            "`types` (the expected type's definitions; project types carry an excerpt). Pass " +
-            "`source` with the file's CURRENT text (uncompiled is fine); without it the on-disk file is " +
-            "read (marked `pcFallback`). Needs the server started with a classpath. Use it one hole at a " +
-            "time — see the typed-holes skill."
-        ) { a =>
-          DocumentUri.from(a.uri).left.map(ToolFailure(_)).flatMap { uri =>
-            val file = root.resolve(uri.value)
-            // As for `type_at_position`: the pcFallback hint says the file has no compiled entry,
-            // so it is only true for a disk read of a uri the index does not know.
-            val (code, fromDisk) = a.source match
-              case Some(src) => (Some(src), false)
-              case None      => (SourceContext.readFileText(file), !az.isDocumentIndexed(uri))
-            code match
-              case None       => Right(OrNotFound.Missing(noSourceError(uri)))
-              case Some(text) =>
-                SourcePosition.from(a.line, a.character).left.map(ToolFailure(_)).flatMap { pos =>
-                  val offset = SourceContext.offsetOf(text, pos.lineValue, pos.characterValue)
-                  az.source
-                    .holeContext(root, file.toUri, text, uri.value, offset)
-                    .toRight(
-                      ToolFailure(
-                        "hole_context needs the presentation compiler: start the server with a " +
-                          "classpath (see README → classpath)"
-                      )
-                    )
-                    .map(r =>
-                      val hint = Option.when(fromDisk)(PcFallback.hint(uri.value))
-                      OrNotFound.Found(PcFallback.of(r, hint))
-                    )
-                }
-          }
         }
       ),
       toolDef(
@@ -152,9 +109,9 @@ private[mcp] object StructureTools:
         ) { a =>
           val res = az.structure.structure()
           for
-            dim <- StructureDimension.from(a.dimension.getOrElse("")).left.map(ToolFailure(_))
-            sortKey <- StructureSort.from(a.sort.getOrElse("")).left.map(ToolFailure(_))
-            limit <- PositiveInt.from(a.limit.getOrElse(30), "limit").left.map(ToolFailure(_))
+            dim <- StructureDimension.from(a.dimension.getOrElse("")).toolFailure
+            sortKey <- StructureSort.from(a.sort.getOrElse("")).toolFailure
+            limit <- PositiveInt.from(a.limit.getOrElse(30), "limit").toolFailure
           yield
             val ranked = az.structure.rankedStructureSymbols(dim, sortKey, limit, a.pathFilter)
             val rankedSymbols = ranked.map(_._1.symbol).toSet
@@ -189,7 +146,7 @@ private[mcp] object StructureTools:
                   ca = m.afferent,
                   ce = m.efferent,
                   instability = round2(m.instability),
-                  centrality = round3(m.centrality),
+                  centrality = CompactNumbers.round3(m.centrality),
                   inCycle = Option.when(m.inCycle)(true),
                   perDimension = Option.when(a.detailed.getOrElse(false))(
                     scala.collection.immutable.ListMap.from(
@@ -219,15 +176,14 @@ private[mcp] object StructureTools:
             "Pass `showSource: true` to also get the duplicated source lines for every occurrence " +
             "(as a `groupsSource` field), gutter-numbered like `annotated_source`'s `plain` format."
         ) { a =>
-          PositiveInt.from(a.minSize.getOrElse(15), "minSize").left.map(ToolFailure(_)).map {
-            minSize =>
-              val res = az.structure.analyzeDuplications(root, minSize, a.pathFilter)
-              api.DuplicationsResult.of(
-                res.groups,
-                Option.when(a.showSource.getOrElse(false))(l =>
-                  SourceContext.sourceSnippet(root, l).getOrElse("")
-                )
+          PositiveInt.from(a.minSize.getOrElse(15), "minSize").toolFailure.map { minSize =>
+            val res = az.structure.analyzeDuplications(root, minSize, a.pathFilter)
+            api.DuplicationsResult.of(
+              res.groups,
+              Option.when(a.showSource.getOrElse(false))(l =>
+                SourceContext.sourceSnippet(root, l).getOrElse("")
               )
+            )
           }
         }
       )

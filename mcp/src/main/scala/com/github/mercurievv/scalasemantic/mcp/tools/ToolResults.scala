@@ -60,7 +60,11 @@ object ToolResults:
   // the tools also live in separate per-service objects.
   private[mcp] def toolDef(t: => Tool): Tool = t
 
-  private[mcp] def round3(d: Double): Double = math.round(d * 1000.0) / 1000.0
+  /** An argument the tool rejects (the message of a failed validation) as the tool failure that
+    * reports it.
+    */
+  extension [A](e: Either[String, A])
+    private[mcp] def toolFailure: Either[ToolFailure, A] = e.left.map(ToolFailure(_))
 
   private[mcp] def loc(l: Location): String = Locations.format(l)
 

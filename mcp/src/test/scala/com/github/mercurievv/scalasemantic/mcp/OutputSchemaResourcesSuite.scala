@@ -48,7 +48,7 @@ class OutputSchemaResourcesSuite extends munit.FunSuite:
     "resolve_references",
     "hole_context"
   )
-  // Typed too, but outside McpTools.all. The resources read the finished tool list, so they serve
+  // Typed too, but outside ToolRegistry.all. The resources read the finished tool list, so they serve
   // every schema; the output_schema tool and batch are built over the list without themselves.
   private val workspace = List("set_workspace_root", "get_workspace_root", "refresh_workspace")
   private val served = typed ++ workspace

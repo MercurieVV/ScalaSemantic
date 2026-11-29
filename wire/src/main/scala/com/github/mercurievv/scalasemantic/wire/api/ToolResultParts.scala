@@ -134,6 +134,9 @@ object PcFallback:
 
 /** A `Double` as the results have always been written: a whole value without its `.0`. */
 object CompactNumbers:
+  /** `d` rounded to three decimals, as metrics such as `centrality` are reported. */
+  def round3(d: Double): Double = math.round(d * 1000.0) / 1000.0
+
   given Encoder[Double] = Encoder.instance(d =>
     if d.isWhole && math.abs(d) < 1e15 then Json.fromLong(d.toLong) else Json.fromDoubleOrNull(d)
   )

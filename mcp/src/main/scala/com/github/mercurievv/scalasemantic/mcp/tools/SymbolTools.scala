@@ -10,7 +10,7 @@ import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs.given
 import com.github.mercurievv.scalasemantic.wire.api
 import com.github.mercurievv.scalasemantic.wire.api.*
 import cats.syntax.all.*
-import ToolResults.{toolDef, round3, loc, noSourceError}
+import ToolResults.{toolDef, noSourceError, toolFailure}
 
 /** The symbol-lookup tools: resolve a name, its usages, signature, hierarchy, overloads, members,
   * the symbol at a position and the references of a code range (engine side: `SymbolService`).
@@ -29,34 +29,19 @@ private[mcp] object SymbolTools:
         ) { a =>
           val q = a.query
           val withMetrics = a.metrics.getOrElse(false)
-          PositiveInt.from(a.limit.getOrElse(50), "limit").left.map(ToolFailure(_)).flatMap {
-            limit =>
-              val results = az.symbols.findSymbol(
-                q,
-                limit,
-                a.exact.getOrElse(false),
-                a.kind,
-                a.pathFilter
-              )
-              Right(
-                FindSymbolResult(
-                  query = q,
-                  count = results.size,
-                  symbols = results.map { r =>
-                    val m =
-                      if withMetrics then az.structure.metricsOf(r.symbol).toList.headOption
-                      else None
-                    SymbolHit(
-                      symbol = r.symbol,
-                      name = r.displayName,
-                      kind = r.kind.value,
-                      layer = m.map(_.combined.layer),
-                      centrality = m.map(s => round3(s.combined.centrality)),
-                      inCycle = m.flatMap(s => Option.when(s.combined.inCycle)(true))
-                    )
-                  }
-                )
-              )
+          PositiveInt.from(a.limit.getOrElse(50), "limit").toolFailure.map { limit =>
+            val results = az.symbols.findSymbol(
+              q,
+              limit,
+              a.exact.getOrElse(false),
+              a.kind,
+              a.pathFilter
+            )
+            FindSymbolResult.from(
+              q,
+              results
+                .map(r => r -> (if withMetrics then az.structure.metricsOf(r.symbol) else None))
+            )
           }
         }
       ),
@@ -80,50 +65,27 @@ private[mcp] object SymbolTools:
             limit <- PositiveInt.from(a.limit.getOrElse(100), "limit")
             offset <- NonNegativeInt.from(a.offset.getOrElse(0), "offset")
             contextLines <- NonNegativeInt.from(a.contextLines.getOrElse(0), "contextLines")
-          yield (symbol, limit, offset, contextLines.value)).left.map(ToolFailure(_)).flatMap {
+          yield (symbol, limit.value, offset.value, contextLines.value)).toolFailure.map {
             (symbol, limit, offset, contextLines) =>
-              val want = includeWant(a.include)
-              val relatedKinds = a.related.map(_.toSet)
-              val u = az.symbols.findUsages(symbol, a.pathFilter, relatedKinds)
-              val page = u.references.slice(offset.value, offset.value + limit.value)
-              val definitionsWithContext =
-                if contextLines > 0 then
-                  SourceContext.withContext(root, u.definitions, contextLines)
+              val u = az.symbols.findUsages(symbol, a.pathFilter, a.related.map(_.toSet))
+              // Reading the context lines is file I/O, so it happens here; the result only projects.
+              def context(locations: List[Location]): List[UsageHit] =
+                if contextLines > 0 then SourceContext.withContext(root, locations, contextLines)
                 else Nil
-              val referencesWithContext =
-                if contextLines > 0 then SourceContext.withContext(root, page, contextLines)
-                else Nil
-              val relatedGroups = u.related.map { g =>
-                val locs = g.locations.take(limit.value)
-                RelatedGroup(
-                  kind = g.kind,
-                  symbol = g.symbol,
-                  locationCount = g.locations.size,
-                  locations = locs.map(loc),
-                  hits = Option.when(contextLines > 0)(
-                    SourceContext.withContext(root, locs, contextLines).map(usageHitOut)
-                  )
+              val enriched = u.copy(
+                definitionsWithContext = context(u.definitions),
+                referencesWithContext = context(FindUsagesResult.page(u.references, offset, limit)),
+                related = u.related.map(g =>
+                  g.copy(hits = context(FindUsagesResult.relatedSites(g, limit)))
                 )
-              }
-              Right(
-                FindUsagesResult(
-                  symbol = symbol.value,
-                  name = u.displayName,
-                  definitions = Option
-                    .when(want("definitions") && u.definitions.nonEmpty)(u.definitions.map(loc)),
-                  referenceCount = u.references.size,
-                  references = Option.when(want("references") && page.nonEmpty)(page.map(loc)),
-                  nextOffset = Option.when(
-                    want("references") && offset.value + limit.value < u.references.size
-                  )(offset.value + limit.value),
-                  definitionsWithContext = Option.when(
-                    want("definitions") && definitionsWithContext.nonEmpty
-                  )(definitionsWithContext.map(usageHitOut)),
-                  referencesWithContext = Option.when(
-                    want("references") && referencesWithContext.nonEmpty
-                  )(referencesWithContext.map(usageHitOut)),
-                  related = Option.when(relatedGroups.nonEmpty)(relatedGroups)
-                )
+              )
+              FindUsagesResult.from(
+                symbol.value,
+                enriched,
+                includeWant(a.include),
+                offset,
+                limit,
+                withContext = contextLines > 0
               )
           }
         }
@@ -141,7 +103,7 @@ private[mcp] object SymbolTools:
             "server must have been started with a classpath for `source` to take effect.)"
         ) { a =>
           val bufferUri = a.uri.filter(_ => a.source.isDefined).traverse(DocumentUri.from)
-          bufferUri.left.map(ToolFailure(_)).flatMap { bufferUri =>
+          bufferUri.toolFailure.flatMap { bufferUri =>
             ToolResults.lookup(SymbolResolution.methodOrTerm(az, root, a.symbol)) { symbol =>
               val engine = (bufferUri, a.source) match
                 case (Some(uri), Some(src)) =>
@@ -201,7 +163,7 @@ private[mcp] object SymbolTools:
                     symbol = symbol.value,
                     name = h.displayName,
                     layer = m.map(_.combined.layer),
-                    centrality = m.map(s => round3(s.combined.centrality)),
+                    centrality = m.map(s => CompactNumbers.round3(s.combined.centrality)),
                     inCycle = m.flatMap(s => Option.when(s.combined.inCycle)(true)),
                     parents = section("parents", h.parents),
                     linearization = section("linearization", h.linearization),
@@ -286,8 +248,8 @@ private[mcp] object SymbolTools:
           // Without `source`, the compiled index answers when it has the file; an on-disk-but-unindexed
           // file falls back to the PC automatically (marking the answer `pcFallback`).
           for
-            uri <- DocumentUri.from(a.uri).left.map(ToolFailure(_))
-            pos <- SourcePosition.from(a.line, a.character).left.map(ToolFailure(_))
+            uri <- DocumentUri.from(a.uri).toolFailure
+            pos <- SourcePosition.from(a.line, a.character).toolFailure
           yield
             val (engine, pcFallback) = a.source match
               case Some(src) =>
@@ -344,7 +306,7 @@ private[mcp] object SymbolTools:
           else
             a.files
               .traverse(entry =>
-                DocumentUri.from(entry.uri).left.map(ToolFailure(_)).map { uri =>
+                DocumentUri.from(entry.uri).toolFailure.map { uri =>
                   val file = root.resolve(uri.value)
                   val (code, fromDisk) = entry.source match
                     case Some(src) => (Some(src), false)

@@ -6,6 +6,7 @@ import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.model.InputTypes.*
 import com.github.mercurievv.scalasemantic.wire.api
 import com.github.mercurievv.scalasemantic.wire.api.*
+import ToolResults.toolFailure
 
 /** The read-only edit-plan tools: the edits to rename, move or extract code, for the caller to
   * apply (the engine side is `PlanService`, the wire side `PlanToolResults`). Four tools keep
@@ -23,8 +24,8 @@ private[mcp] object PlanTools:
           "are never touched). The server is read-only: apply the returned edits yourself."
       ) { a =>
         for
-          symbol <- SemanticDbSymbol.from(a.symbol).left.map(ToolFailure(_))
-          newName <- ScalaIdentifier.from(a.newName).left.map(ToolFailure(_))
+          symbol <- SemanticDbSymbol.from(a.symbol).toolFailure
+          newName <- ScalaIdentifier.from(a.newName).toolFailure
         yield RenamePlanResult.from(az.plans.renamePlan(symbol, newName))
       },
       TypedTool.of[BatchRenamePlanArgs, BatchRenamePlanResult](
@@ -38,8 +39,7 @@ private[mcp] object PlanTools:
       ) { a =>
         az.plans
           .batchRenamePlan(a.renames.map(r => RenameRequest(r.symbol, r.newName)))
-          .left
-          .map(ToolFailure(_))
+          .toolFailure
           .map(BatchRenamePlanResult.from)
       },
       TypedTool.of[MovePlanArgs, MovePlanResult](
@@ -53,8 +53,8 @@ private[mcp] object PlanTools:
           "e.g. `com/foo/bar/`; the simple name is unchanged. Read-only — apply the edits yourself."
       ) { a =>
         for
-          symbol <- SemanticDbSymbol.from(a.symbol).left.map(ToolFailure(_))
-          newOwner <- PackageSymbol.from(a.newOwner).left.map(ToolFailure(_))
+          symbol <- SemanticDbSymbol.from(a.symbol).toolFailure
+          newOwner <- PackageSymbol.from(a.newOwner).toolFailure
         yield MovePlanResult.from(az.plans.movePlan(symbol, newOwner))
       },
       TypedTool.of[ExtractMethodPlanArgs, FileAnswer[ExtractMethodPlanResult]](
@@ -70,15 +70,13 @@ private[mcp] object PlanTools:
           "classpath-started server). Read-only — apply the edits yourself."
       ) { a =>
         for
-          uri <- DocumentUri.from(a.uri).left.map(ToolFailure(_))
+          uri <- DocumentUri.from(a.uri).toolFailure
           name <- ScalaIdentifier
             .from(a.methodName.filter(_.nonEmpty).getOrElse("extracted"))
-            .left
-            .map(ToolFailure(_))
+            .toolFailure
           range <- SourceRange
             .from(a.startLine, a.startCharacter, a.endLine, a.endCharacter)
-            .left
-            .map(ToolFailure(_))
+            .toolFailure
         yield
           // PC-only: extraction is a single-file analysis, so when `source` is given query the PC's
           // regenerated document alone rather than overlaying the (stale-for-this-file) disk index.

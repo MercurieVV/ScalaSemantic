@@ -64,8 +64,9 @@ final class Analyzer(val ctx: AnalysisContext):
     * disk document. `fileUri` must point at a real on-disk path (the PC reads `code`, but needs a
     * resolvable file path); `docUri` is how the index addresses that file (relative to project
     * root). The returned analyzer answers every query against that fresher world; the
-    * position-local tools ([[typeAtPosition]], [[methodSignature]]) benefit most, since they
-    * describe a single file. Without a PC backend this is a no-op returning `this`.
+    * position-local tools ([[symbols.SymbolService.typeAtPosition]],
+    * [[symbols.SymbolService.methodSignature]]) benefit most, since they describe a single file.
+    * Without a PC backend this is a no-op returning `this`.
     */
   def withBuffer(fileUri: URI, code: String, docUri: String): Analyzer =
     ctx.overlay(fileUri, code, docUri) match

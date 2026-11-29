@@ -1,9 +1,11 @@
 package com.github.mercurievv.scalasemantic.analysis.source
 
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
+import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
 import com.github.mercurievv.scalasemantic.model.InputTypes.DocumentUri
 import com.github.mercurievv.scalasemantic.model.InputTypes.SourceFormat
 import com.github.mercurievv.scalasemantic.model.Location
+import com.github.mercurievv.scalasemantic.model.TextMatch
 import com.github.mercurievv.scalasemantic.model.UsageHit
 
 import java.nio.file.Files
@@ -86,6 +88,36 @@ object SourceContext:
         .toList
         .sorted
     }
+
+  /** The lines of the `.scala` files under `root` ([[scalaFilesUnder]], those `pathFilter` matches
+    * as a glob, all when absent) in which `pattern` finds a match, in file order, at most `limit`;
+    * a file that cannot be read is skipped. Files are read lazily, so the walk stops reading once
+    * `limit` lines matched.
+    */
+  def searchText(
+      root: Path,
+      pattern: java.util.regex.Pattern,
+      pathFilter: Option[String],
+      limit: Int
+  ): List[TextMatch] =
+    scalaFilesUnder(root)
+      .filter(SymbolQueries.globMatcher(pathFilter))
+      .iterator
+      .flatMap { uri =>
+        readFileText(root.resolve(uri)).toList.flatMap { content =>
+          content
+            .split("\n", -1)
+            .iterator
+            .zipWithIndex
+            .collect {
+              case (lineText, idx) if pattern.matcher(lineText).find() =>
+                TextMatch(uri, idx, lineText)
+            }
+            .toList
+        }
+      }
+      .take(limit)
+      .toList
 
   /** Best-effort read of `file`'s UTF-8 text — `None` when it cannot be read (deleted between the
     * existence check and the read, permissions, etc.) rather than letting the tool crash.

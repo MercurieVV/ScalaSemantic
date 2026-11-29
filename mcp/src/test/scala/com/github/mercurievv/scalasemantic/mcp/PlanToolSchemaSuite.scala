@@ -71,7 +71,7 @@ class PlanToolSchemaSuite extends munit.FunSuite:
     List("rename_plan", "batch_rename_plan", "move_plan", "extract_method_plan")
 
   test("plan tools derive their outputSchema from their result type (TypedTool.of)"):
-    // ToolRegistry.all is the plan tools as built, before Mcp adds the workspace and meta tools.
+    // ToolRegistry.all is the plan tools as built, before McpServer adds the workspace and meta tools.
     val raw = ToolRegistry.all(az, root)
     PlanTools.foreach: n =>
       assert(raw.find(_.name == n).flatMap(_.outputSchema).isDefined, s"$n has no derived schema")

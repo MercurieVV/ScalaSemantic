@@ -3,16 +3,17 @@ package tools
 
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.analysis.source.*
-import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolQueries
 import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolResolution
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.model.InputTypes.*
+import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs.given
 import com.github.mercurievv.scalasemantic.wire.api
 import com.github.mercurievv.scalasemantic.wire.api.*
-import ToolResults.toolDef
+import ToolResults.{toolDef, noSourceError, toolFailure}
 
 /** The source-reading tools: a file's outline, its enriched text, a definition's source, the code
-  * around a position or symbol, text search and batched ranges (engine side: `SourceService`).
+  * around a position or symbol, text search, batched ranges and the typed-hole context at a
+  * position (engine side: `SourceService`).
   */
 private[mcp] object SourceTools:
 
@@ -69,7 +70,7 @@ private[mcp] object SourceTools:
                 FileAnswer.Found(
                   DocumentOutlineResult.of(uri.value, explicit.isDefined, narrowed, entries, hint)
                 )
-          ).left.map(ToolFailure(_))
+          ).toolFailure
         }
       ),
       toolDef(
@@ -108,7 +109,7 @@ private[mcp] object SourceTools:
             "(the `sha256` field from an earlier read of this `uri`) to reject the write if the file " +
             "changed on disk since — omit it only when you accept overwriting a concurrent change."
         ) { a =>
-          DocumentUri.from(a.uri).left.map(ToolFailure(_)).flatMap { uri =>
+          DocumentUri.from(a.uri).toolFailure.flatMap { uri =>
             val file = root.resolve(uri.value)
             if !java.nio.file.Files.isRegularFile(file) then Right(FileAnswer.missing(uri.value))
             else
@@ -243,7 +244,7 @@ private[mcp] object SourceTools:
                         " Fallback: no enclosing definition found at this position — showing a " +
                           "fixed ±15-line window around it instead."
                       )
-          ).left.map(ToolFailure(_))
+          ).toolFailure
         }
       ),
       toolDef(
@@ -262,33 +263,16 @@ private[mcp] object SourceTools:
           val flags =
             if a.caseSensitive.getOrElse(false) then 0 else java.util.regex.Pattern.CASE_INSENSITIVE
           for
-            limit <- PositiveInt.from(a.limit.getOrElse(200), "limit").left.map(ToolFailure(_))
+            limit <- PositiveInt.from(a.limit.getOrElse(200), "limit").toolFailure
             pattern <-
               try Right(java.util.regex.Pattern.compile(patternText, flags))
               catch
                 case e: java.util.regex.PatternSyntaxException =>
                   Left(ToolFailure(s"invalid regex '$query': ${e.getMessage}"))
           yield
-            val keep = SymbolQueries.globMatcher(a.pathFilter)
             val hits = SourceContext
-              .scalaFilesUnder(root)
-              .filter(keep)
-              .iterator
-              .flatMap { uri =>
-                SourceContext.readFileText(root.resolve(uri)).toList.flatMap { content =>
-                  content
-                    .split("\n", -1)
-                    .iterator
-                    .zipWithIndex
-                    .collect {
-                      case (lineText, idx) if pattern.matcher(lineText).find() =>
-                        SearchHit(uri, idx, lineText)
-                    }
-                    .toList
-                }
-              }
-              .take(limit.value)
-              .toList
+              .searchText(root, pattern, a.pathFilter, limit.value)
+              .map(SearchHit.from)
             SearchTextResult(query, hits.size, hits)
         }
       ),
@@ -358,6 +342,49 @@ private[mcp] object SourceTools:
                   )
               }
               SourceRangesResult(a.query, results)
+          }
+        }
+      ),
+      toolDef(
+        TypedTool.of[HoleContextArgs, OrNotFound[PcFallback[HoleContextResult]]](
+          "hole_context",
+          "Typed-hole context: the type the compiler expects at a 0-based (line, character) — a `???` " +
+            "or any expression — with `confidence` (`exact` when the enclosing code prescribes it, " +
+            "`unconstrained` when nothing does, then no candidates are guessed), and what in reach " +
+            "satisfies it: `bindings` (in-scope values that conform), `producers` (methods/companion " +
+            "members whose result fits — `match` exact or shape), `givens` (instances the compiler would " +
+            "pick) — every name is one you can write as-is at that position (qualified, e.g. " +
+            "`cats.effect.IO.unit`, when the owner is not imported), plus " +
+            "`types` (the expected type's definitions; project types carry an excerpt). Pass " +
+            "`source` with the file's CURRENT text (uncompiled is fine); without it the on-disk file is " +
+            "read (marked `pcFallback`). Needs the server started with a classpath. Use it one hole at a " +
+            "time — see the typed-holes skill."
+        ) { a =>
+          DocumentUri.from(a.uri).toolFailure.flatMap { uri =>
+            val file = root.resolve(uri.value)
+            // As for `type_at_position`: the pcFallback hint says the file has no compiled entry,
+            // so it is only true for a disk read of a uri the index does not know.
+            val (code, fromDisk) = a.source match
+              case Some(src) => (Some(src), false)
+              case None      => (SourceContext.readFileText(file), !az.isDocumentIndexed(uri))
+            code match
+              case None       => Right(OrNotFound.Missing(noSourceError(uri)))
+              case Some(text) =>
+                SourcePosition.from(a.line, a.character).toolFailure.flatMap { pos =>
+                  val offset = SourceContext.offsetOf(text, pos.lineValue, pos.characterValue)
+                  az.source
+                    .holeContext(root, file.toUri, text, uri.value, offset)
+                    .toRight(
+                      ToolFailure(
+                        "hole_context needs the presentation compiler: start the server with a " +
+                          "classpath (see README → classpath)"
+                      )
+                    )
+                    .map(r =>
+                      val hint = Option.when(fromDisk)(PcFallback.hint(uri.value))
+                      OrNotFound.Found(PcFallback.of(r, hint))
+                    )
+                }
           }
         }
       )

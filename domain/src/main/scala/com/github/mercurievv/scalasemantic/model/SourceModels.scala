@@ -50,3 +50,6 @@ final case class RenderedFile(
     stale: Option[Boolean],
     pcFallback: Boolean
 )
+
+/** A line of a project `.scala` file that a `search_text` pattern matched; `line` is 0-based. */
+final case class TextMatch(uri: String, line: Int, text: String)

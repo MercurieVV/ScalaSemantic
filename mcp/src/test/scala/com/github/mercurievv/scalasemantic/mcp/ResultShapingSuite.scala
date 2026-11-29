@@ -101,7 +101,7 @@ class ResultShapingSuite extends ScalaCheckSuite:
   private val Members = SemSym.typeOf[FindUsagesResult]
 
   // Straight to the function `tools/call` uses, with this suite's own tool instances: going through
-  // `McpServer.handle` would consult the process-global `Mcp` state (`activeTools`), which other suites
+  // `McpServer.handle` would consult the process-global `ServerState` (`activeTools`), which other suites
   // replace, making the answer depend on suite order.
   private def call(name: String, args: (String, TestJson.V)*): Json =
     val tool = tools.find(_.name == name).getOrElse(fail(s"no $name"))

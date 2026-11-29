@@ -17,7 +17,10 @@ final case class RpcRequest(
     params: Option[JsonObject]
 ) derives Decoder
 
-/** A JSON-RPC error object. */
+/** A JSON-RPC error object. `data` is the spec's optional extra field: this server never sets it
+  * (every error says what it needs in `message`), but the field stays so the type covers the whole
+  * object.
+  */
 final case class RpcError(code: Int, message: String, data: Option[Json])
 
 object RpcError:
