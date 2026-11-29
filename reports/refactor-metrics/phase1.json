@@ -19,9 +19,9 @@
     "launcher" : 1.0
   },
   "mainSequenceDistance" : {
-    "domain" : 0.9777777777777777,
+    "domain" : 0.978021978021978,
     "mcp" : 0.0,
-    "wire" : 0.4261744966442953,
+    "wire" : 0.4281045751633987,
     "analysis" : 0.25,
     "pc" : 0.5,
     "core" : 1.0,

@@ -1,9 +1,9 @@
 # Phase 1 refactor metrics summary
 
 Branch `refactor/modularity`. Baseline: `reports/refactor-metrics/baseline.json` (94ef69a) and
-`reports/llm-judge/baseline.json`. Phase 1: `reports/refactor-metrics/phase1.json` and
-`reports/llm-judge/phase1.json`, measured at fdc8105 (2026-11-29). Orphan `*.semanticdb` check under `out/`
-before the run found 0 orphans.
+`reports/llm-judge/baseline.json`. Phase 1: `reports/refactor-metrics/phase1.json`, re-measured at 8f74758 (final review fixes, 2026-11-29), and
+`reports/llm-judge/phase1.json`, measured at fdc8105 (the judges were not re-run). Orphan `*.semanticdb` check
+under `out/` before each run found 0 orphans.
 
 Commands:
 `./mill mcp.test.runMain com.github.mercurievv.scalasemantic.architecture.RefactorMetrics phase1`,
@@ -14,14 +14,14 @@ Commands:
 
 | # | Metric | Baseline | Phase 1 | Target | Status |
 |---|---|---|---|---|---|
-| M1 | Max lines per main file | 2579 (McpTools.scala) | 563 (LauncherGuardHook.scala) | ≤ 600 | met (ratchet says 562, see below) |
-| M2 | Main files > 400 lines | 8 | 5: LauncherGuardHook 563, Models 525\*, ToolArgs 443\*, McpServer 439, HoleContext 420 | ≤ 2, data-model files exempt | not met: 3 non-data files (\* = pure data-model files) |
+| M1 | Max lines per main file | 2579 (McpTools.scala) | 563 (LauncherGuardHook.scala) | ≤ 600 | met (ratchet 563 since f840d7f) |
+| M2 | Main files > 400 lines | 8 | 5: LauncherGuardHook 563, Models 525\*, ToolArgs 443\*, McpServer 430, HoleContext 420 | ≤ 2, data-model files exempt | not met: 3 non-data files (\* = pure data-model files) |
 | M3 | Forbidden module edges / refs | 2 edges (mcp→core, mcp→pc) / 4 refs | 0 / 0 | 0 | met |
 | M4 | Module cycles; max main SCC | 0; 1 | 0; 1 (singletons only) | 0 / 0 | met |
 | M5 | Max layer depth | 12 | 11 | ≤ 8, no rise per PR | not met (improved, no rise) |
 | M6 | Max efferent Ce (non-codec) | 45 (Analyzer#) | 21 | ≤ 15 | not met (improved) |
 | M6a | Max hub Ca×Ce | 315 | 99 | ≤ 150 | met |
-| M6b | Module cohesion | domain .61, mcp .81, wire .58, analysis .32, pc .29, core .02, launcher 1.0 (old definition) | 1.0 in every module (current definition) | ≥ baseline; analysis, mcp +20% | met on the current definition. The definition changed twice with user approval (outgoing-only, 2f4b9e7; allowed edges not counted, 0e0e2dc), so baseline and phase 1 numbers are not directly comparable |
+| M6b | Module cohesion | domain .61, mcp .81, wire .58, analysis .32, pc .29, core .02, launcher 1.0 (old definition) | 1.0 in every module (current definition) | ≥ baseline; analysis, mcp +20% | redefined (2f4b9e7, 0e0e2dc), not comparable with the baseline; it now equals M3, since only disallowed edges count against it. Per-commit ratchet checks allow a 0.005 drop per module (50ad4ae) |
 | M6c | Distance from main sequence D | core 1.0, pc .67, wire .45, analysis .25, mcp 0, launcher .82, domain .99 | core 1.0, pc .50, wire .43, analysis .25, mcp 0, launcher .82, domain .98 | core ≤ 0.3; no module worsens (domain, wire exempt) | partly met: no module worsened; core still 1.0 (concrete SemanticIndex; the SemanticIndexLoader seam is Phase 2) |
 | M6d | Custom infra in top-10 centrality | J., J.V# | none | none | met |
 | M6e | Cross-module implicit edges outside wire | not measured separately | not measured separately | none new | not measured (no RefactorMetrics counter) |
@@ -32,12 +32,12 @@ Commands:
 | M11 | throw / null / try+Try | 4 / 20 / 25 | 4 / 20 / 21 | 0 / interop / interop (Phase 3) | Phase 3 (counts include comments, gate item (a)) |
 | M12 | Wartremover warnings | not baselined | not measured | 0 new | no data |
 | M13 | Response size, golden corpus (approx tokens) | 12245 over 40 goldens | 12245; goldens byte-identical to base 94ef69a | ≤ baseline per tool | met |
-| M14 | Tests + compatGoldenAll | green | 1019 tests, 1 failure: `ArchitectureSuite` "no metric worse than ratchet" (maxFileLines 563 vs 562); compatGoldenAll clean | green | not met: ratchet off by one, see below |
+| M14 | Tests + compatGoldenAll | green | `./mill -k __.test` at 8f74758: 81 suites, 1031 tests, 0 failed, 0 ignored; compatGoldenAll clean | green | met |
 | M15 | Latency | not baselined | not measured | ≤ +10% | no data |
 
-**Ratchet off by one.** fdc8105 set `maxFileLines` to 562, but LauncherGuardHook.scala has 563 lines at both
-e8360b5 and HEAD. RefactorMetrics and ArchitectureSuite both report 563. Either the ratchet goes back to 563 or the
-file loses one line. This is a controller-owned gate file, so it was not edited here.
+**Ratchet off by one (resolved).** fdc8105 set `maxFileLines` to 562 from a measurement taken before scalafmt;
+LauncherGuardHook.scala has 563 lines. f840d7f put the ratchet back to 563, the value approved at 42fe8a2.
+`RefactorMetrics phase1` at 8f74758 reports `ratchet: OK`.
 
 ## LLM judges (J1–J6)
 
@@ -49,6 +49,19 @@ Sample: the 12 baseline files. Four of them no longer exist, so their successors
 (`scripts/llm-judge/sample.json` → `phase1Successors`): McpTools → tools/SymbolTools, Mcp → protocol/McpServer,
 AnalyzerHelpers → symbols/SymbolQueries, J → protocol/JsonRpc. The J6 key
 (`navigation-questions.json`) was updated to the Phase 1 locations, as the spec asks ("updated per phase").
+
+**The successors are not like-for-like.** McpTools.scala (2579 lines, every tool) became tools/SymbolTools.scala
+(352 lines at 8f74758, the symbol-lookup tools only); AnalyzerHelpers (914) became SymbolQueries (400); Mcp
+(1161) became McpServer (430); J (110) became JsonRpc (103, a different job: typed envelopes instead of a JSON
+builder). So the SymbolTools and SymbolQueries deltas below (J1 +2/+1, J2 0/+1, J3 +2/0, J5 +1/+1) compare a
+slice of the old file with the whole of it, and read better than a judgement of the same code would. The judged
+files are also from fdc8105, before the final review fixes moved the find_symbol/find_usages projections out of
+SymbolTools.
+
+**`sample.json` was rewritten in c56d8af**: `files[]` now lists the successors, and `phase1Successors` maps each
+baseline path to its successor. The baseline sample can be rebuilt by mapping `phase1Successors` back, or from git:
+`git show 79bdd01:scripts/llm-judge/sample.json` (the harness commit; the file does not exist at 94ef69a, which
+predates it).
 
 | Prompt | Mean of medians, baseline → phase 1 | Files ≤ 2, baseline → phase 1 |
 |---|---|---|
@@ -136,6 +149,34 @@ is large. pc-classpath went from 182k to 332k tokens, because the per-file class
 No file scores ≤ 2 that scored higher before. The files at ≤ 2 are McpServer (J1, J3), SymbolQueries (J1),
 SymbolTools (J2), Models (J3), ToolArgs (J3).
 
+## Decisions shaped by metrics
+
+Each line: what a gate made the code look like, and the gate. Verified with `git show`.
+- f8ffab4: Analyzer and AnalysisContext are plain final classes, not case classes; the case-class synthetics pushed maxHub to 360 (ratchet 315) and added about 6 refs into pc (cohesion[pc]).
+- 8fb00a1: name-resolution helpers went to SymbolQueries, not SymbolService, to keep every file ≤ 400 lines (filesOver400); mcp kept its own `mcpGlobMatcher` because calling SymbolQueries from search_text dropped cohesion[mcp] to 0.8136 (ratchet 0.8147). Merged later, under the 0.005 tolerance.
+- 4ae0f93: SourceService does not depend on SymbolService (`methodSignatureOf` moved to TypeRenderer, `coveringOccurrence` to SymbolQueries); the SourceService → SymbolService edge raised maxLayer 12 → 13.
+- 3a015d9: `DuplicationAnalyzer.analyze` returns the sorted groups and StructureService wraps them, to keep maxLayer at 12; the unused `McpToolsSupport.metricFields` was dropped to keep maxEfferent at 27.
+- Task 5 (82621f2): the sealed trait `RenderedSource` was added only to hold mainSequenceDistance[domain]; it was removed in d005b11 when domain was exempted. `diskPcAnalyzer`/`outlineEngine` stayed in mcp because moving them into RangeRendering raised maxLayer 12 → 13/14.
+- 5dfeac3 → 2700606: 5dfeac3 inlined `diskPcAnalyzer` at its call sites to bring maxHub from 108 to 99 (ratchet 105); review flagged that as metric-driven, and 2700606 put the rule back in one place as `Analyzer#unindexedFallback`.
+- 2805d01, 0c1573b: Task 10 boundary work was pulled forward into Task 7b and Task 8, because deleting intra-mcp code while the disallowed mcp→core/pc refs stayed dropped cohesion[mcp] below the ratchet (0.96998 vs 0.98045; 0.9792 vs 0.9906). The ruling was no re-baseline.
+- Task 12 (267a832): the shared JSON helpers went into the existing LauncherConfigMerge instead of a new JsonConfigEdit.scala; the new concrete type raised mainSequenceDistance[launcher] 0.8182 → 0.8333 and failed the ratchet. The same companion/object-as-concrete-type artifact as the pending proposal below.
+- 8f74758 (final review fixes): moving hole_context into SourceTools took it to 410 lines and Ce 22 (filesOver400 5, maxEfferent 21); search_text's file scan moved to analysis `SourceContext.searchText`, which is engine work in any case.
+- Gate changes: 2f4b9e7 cohesion over outgoing edges only (Task 4a; listed as user-approved, though its commit message does not say so); 0e0e2dc only disallowed edges count (user-approved 2026-11-28); d005b11 wire out of the cohesion ratchet, domain exempt from distance, RenderedSource removed (user-approved 2026-11-28); 5533fbb wire exempt from distance (user-approved 2026-11-29).
+
+## Behaviour changes (for the PR body)
+
+Items marked *untested* have no test that pins the new behaviour.
+1. `tools/list` order: tools are grouped by service (Symbol, Implicit, Source, CallGraph, Plan, Structure), then the server tools. `hole_context` now follows `source_ranges`. Pinned by McpSuite "tools/list order".
+2. A malformed request that has an `id` gets a `-32600` Invalid Request error naming the decode failure.
+3. A non-string `name` (`tools/call`) or `uri` (`resources/read`) gets `-32602` naming the parameter, instead of falling back to `""`.
+4. `result` is always written when there is no `error`, even when it is `null`.
+5. A non-string `protocolVersion` in `initialize` falls back to the server's version silently. *Untested.*
+6. Resolution-error messages come from one place (`ResolutionError.message`), and the "wrong kind" text is derived from `SymbolKind`. Tested for method_signature only; *untested* for the other tools.
+7. Launcher config quoting escapes control characters and DEL as `\uXXXX`. Unit- and property-tested in LauncherConfigMergeSuite; the end-to-end merge is *untested*.
+8. `ToolCli` with a bad `--args` exits 2 (usage error). An unknown tool is *untested*.
+9. The mdoc `ToolRunner` is stricter: malformed docs JSON or arguments fail the docs build with a message. *Untested.*
+10. Library API breaks: Analyzer's methods moved to its services (`az.symbols`, `az.source`, `az.implicits`, `az.callGraph`, `az.plans`, `az.structure`); `AnalyzerHelpers` is deleted; `analysis.graph` → `analysis.structure`; the source helpers → `analysis.source`; the classpath resolver → `pc.classpath`; `pc` now depends on circe.
+
 ## Pending gate decisions (user)
 
 These have not been decided. None of them was applied.
@@ -147,4 +188,3 @@ These have not been decided. None of them was applied.
 - (e) ArchitectureSuite "no main file > 600 lines".
 - (f) ArchitectureSuite clones test (cloneGroups ≤ 1, crossModuleClones 0).
 - Proposal: stop counting objects/companions as concrete types in `mainSequenceDistance`.
-- New: fix the `maxFileLines` ratchet off-by-one (562 vs the measured 563).
