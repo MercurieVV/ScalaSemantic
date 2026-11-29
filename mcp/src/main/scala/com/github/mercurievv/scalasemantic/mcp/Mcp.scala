@@ -1045,7 +1045,7 @@ object Mcp:
     * standalone scripts and files outside the build are legitimately unindexed — but it is what
     * turns an empty result into "possibly a coverage gap" rather than "does not exist" (#291).
     */
-  private[mcp] def indexCoverage(c: SemanticIndex.Coverage): IndexCoverage =
+  private def indexCoverage(c: SemanticIndex.Coverage): IndexCoverage =
     IndexCoverage(c.sources, c.indexed, c.unindexed.toList)
 
   /** The build command that would populate `root`'s SemanticDB, auto-detected from files on disk —

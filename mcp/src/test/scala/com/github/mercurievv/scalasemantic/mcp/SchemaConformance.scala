@@ -106,5 +106,7 @@ object SchemaConformance:
             if v.asNumber.exists(n => n.toLong.isDefined) then Nil
             else List(s"$at: expected integer")
           case Some("number") => if v.isNumber then Nil else List(s"$at: expected number")
-          case None           => Nil
-          case other          => List(s"$at: unsupported schema type $other")
+          case None if so.keys.forall(_ == "description") => Nil
+          case None                                       =>
+            List(s"$at: schema node has no type but has keys ${so.keys.mkString(", ")}")
+          case other => List(s"$at: unsupported schema type $other")

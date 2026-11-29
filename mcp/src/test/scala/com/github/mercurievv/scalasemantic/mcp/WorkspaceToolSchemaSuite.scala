@@ -127,7 +127,8 @@ class WorkspaceToolSchemaSuite extends munit.FunSuite:
       errorText("batch", J.obj("calls" -> tooMany)),
       "error: at most 20 calls per batch (got 21)"
     )
-    assert(errorText("batch", J.obj("calls" -> "x")).startsWith("error: "))
+    val notArray = errorText("batch", J.obj("calls" -> "x"))
+    assert(notArray.startsWith("error: ") && notArray.contains("calls"), notArray)
 
   test("the workspace and meta tools sit outside McpTools.all"):
     val raw = McpTools.all(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)

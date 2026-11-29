@@ -87,5 +87,10 @@ object OutputSchemaResources:
       a.tool match
         case None       => Right(JsonObject.fromIterable(schemas(all)))
         case Some(name) =>
-          forTool(name, all).map(_.asObject.getOrElse(JsonObject.empty)).left.map(ToolFailure(_))
+          forTool(name, all).left
+            .map(ToolFailure(_))
+            .flatMap(
+              _.asObject
+                .toRight(ToolFailure(s"Output schema for tool '$name' is not a JSON object"))
+            )
     }

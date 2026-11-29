@@ -371,7 +371,9 @@ class AnalyzerSuite extends munit.FunSuite:
     assert(plan.edits.forall(_.newText == "Purchase"))
   }
 
-  test("batchRenamePlan answers with the first invalid entry in request order") {
+  // Regression guard only: renamePlan is pure, so this cannot observe validate-before-plan
+  // ordering. It pins that the first Left in request order is the one reported.
+  test("batchRenamePlan regression guard: first Left in request order wins") {
     val ok = RenameRequest(Order, "Purchase")
     val badSymbol = RenameRequest("", "Other")
     val badName = RenameRequest(Order, "class")

@@ -40,12 +40,12 @@ object McpTools:
   //   • index-only   — an inherently project-wide scan with no single-file input; reads the disk
   //                    index as-is. → find_symbol, find_usages, class_hierarchy, find_overloads,
   //                    members, resolve_implicits, trace_implicit_chain, call_path
-  // Tool construction is split across five sibling objects (McpToolsGroupA-D and McpPlanTools, below
-  // this object) so
-  // no single generated method OR class holds every tool's construction code. `all` used to be one
-  // ~800-line method building a single `List(...)` literal in this same object — that came within
-  // one Stryker4s mutant of tripping the JVM's 64KB-per-method bytecode cap ("Method too large")
-  // during mutation testing. Wrapping each `tool(...)` call in `toolDef` (a by-name parameter) moved
+  // Tool construction is split across five sibling objects (McpToolsGroupA-D and McpPlanTools,
+  // below this object) so no single generated method OR class holds every tool's construction
+  // code. `all` used to be one ~800-line method building a single `List(...)` literal in this
+  // same object — that came within one Stryker4s mutant of tripping the JVM's 64KB-per-method
+  // bytecode cap ("Method too large") during mutation testing. Wrapping each `TypedTool.of(...)`
+  // call in `toolDef` (a by-name parameter) moved
   // each tool's construction into its own synthetic method, which fixed the per-method limit — but
   // all those synthetic methods still lived on this ONE class (Scala/dotty compiles by-name/lambda
   // bodies as private methods on the enclosing class via invokedynamic, not separate class files),
