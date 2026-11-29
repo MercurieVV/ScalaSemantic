@@ -1,7 +1,6 @@
 package com.github.mercurievv.scalasemantic.analysis.structure
 
 import scala.meta.*
-import scala.util.Try
 
 /** One name the source text mentions: its 0-based position, the text as written, and what kind of
   * name tree it came from. Syntax only — nothing here knows whether the name resolves. Pairing
@@ -19,11 +18,7 @@ object NameTokens:
     * references.
     */
   def in(text: String, ranges: Seq[(Int, Int)]): Option[List[NameToken]] =
-    Try(dialects.Scala3(text).parse[Source].get).toOption.map { tree =>
-      val inRange: Position => Boolean =
-        if ranges.isEmpty then _ => true
-        else pos => ranges.exists((from, until) => pos.startLine >= from && pos.startLine < until)
-
+    TokenScanner.scan(text, ranges) { (tree, inRange) =>
       // The few names an annotated type ascription costs their occurrence (see [[blindSpots]]); a
       // name there cannot be joined at all, so it is not reported rather than reported as a
       // hallucination. Everything else in the statement — a def's whole signature included — is

@@ -209,9 +209,7 @@ private[analysis] final class SyntheticAnnotations(
                 case call => s"$base$call"
             case _ => s"$base${args.mkString("(", ", ", ")")}"
       case t: s.TypeApplyTree =>
-        val base = renderTree(t.function, sourceLines, typeApps)
-        val args = t.typeArguments.map(tr.renderType).filter(_.nonEmpty)
-        if args.isEmpty then base else args.mkString(s"$base[", ", ", "]")
+        withTypeArgs(renderTree(t.function, sourceLines, typeApps), t.typeArguments)
       case t: s.SelectTree =>
         val base = renderTree(t.qualifier, sourceLines, typeApps)
         val name = t.id.map(renderTree(_, sourceLines, typeApps)).getOrElse("")
@@ -238,10 +236,14 @@ private[analysis] final class SyntheticAnnotations(
         val nested = t.arguments.map(renderUsingArg(_, sourceLines, typeApps)).filter(_.nonEmpty)
         if nested.isEmpty then base else s"$base${nested.mkString("(using ", ", ", ")")}"
       case t: s.TypeApplyTree =>
-        val base = renderUsingArg(t.function, sourceLines, typeApps)
-        val targs = t.typeArguments.map(tr.renderType).filter(_.nonEmpty)
-        if targs.isEmpty then base else targs.mkString(s"$base[", ", ", "]")
+        withTypeArgs(renderUsingArg(t.function, sourceLines, typeApps), t.typeArguments)
       case other => renderTree(other, sourceLines, typeApps)
+
+  /** `base` applied to the rendered `typeArguments` (`base[A, B]`); `base` alone when none render.
+    */
+  private def withTypeArgs(base: String, typeArguments: Seq[s.Type]): String =
+    val args = typeArguments.map(tr.renderType).filter(_.nonEmpty)
+    if args.isEmpty then base else args.mkString(s"$base[", ", ", "]")
 
   def typeApplyOriginalRange(tree: s.Tree): Option[s.Range] =
     tree match

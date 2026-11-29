@@ -50,6 +50,8 @@ object SourceText:
     lines.lift(lineNo).exists(line => nameStart >= 0 && nameStart < line.length) &&
     scan(lineNo, nameStart, 0)
 
+  private val NoQuote = '\u0000'
+
   /** Blank out line and block comments while preserving line count and string literals. */
   @SuppressWarnings(
     Array(
@@ -63,8 +65,7 @@ object SourceText:
     val out = new StringBuilder(text.length)
     // scalafix:off DisableSyntax.var
     var i = 0
-    var inString = false
-    var inChar = false
+    var quote = NoQuote // the delimiter of the string or char literal being copied
     var block = 0
     while i < text.length do
       val c = text.charAt(i)
@@ -77,28 +78,16 @@ object SourceText:
         else
           out.append(if c == '\n' then '\n' else ' ')
           i += 1
-      else if inString then
+      else if quote != NoQuote then
         out.append(c)
         if c == '\\' then
           out.append(d)
           i += 2
         else
-          if c == '"' then inString = false
+          if c == quote then quote = NoQuote
           i += 1
-      else if inChar then
-        out.append(c)
-        if c == '\\' then
-          out.append(d)
-          i += 2
-        else
-          if c == '\'' then inChar = false
-          i += 1
-      else if c == '"' then
-        inString = true
-        out.append(c)
-        i += 1
-      else if c == '\'' then
-        inChar = true
+      else if c == '"' || c == '\'' then
+        quote = c
         out.append(c)
         i += 1
       else if c == '/' && d == '/' then

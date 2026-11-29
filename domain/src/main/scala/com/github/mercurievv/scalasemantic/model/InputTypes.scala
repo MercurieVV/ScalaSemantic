@@ -2,6 +2,7 @@ package com.github.mercurievv.scalasemantic.model
 
 import eu.timepit.refined.api.RefType
 import eu.timepit.refined.api.Refined
+import eu.timepit.refined.api.Validate
 import eu.timepit.refined.collection.NonEmpty
 import eu.timepit.refined.numeric.NonNegative
 import eu.timepit.refined.numeric.Positive
@@ -105,10 +106,16 @@ object InputTypes:
 
     extension (uri: DocumentUri) def value: String = nonEmptyValue(uri)
 
+  /** `value` refined by `P`; else the input error `"<name> must be <bound>: <value>"`. */
+  private def refinedFrom[P](value: Int, name: String, bound: String)(using
+      Validate[Int, P]
+  ): Either[String, Int Refined P] =
+    refineV[P](value).left.map(_ => s"$name must be $bound: $value")
+
   type NonNegativeInt = Int Refined NonNegative
   object NonNegativeInt:
     def from(value: Int, name: String): Either[String, NonNegativeInt] =
-      refineV[NonNegative](value).left.map(_ => s"$name must be >= 0: $value")
+      refinedFrom[NonNegative](value, name, ">= 0")
 
   type PositiveInt = Int Refined Positive
   object PositiveInt:
@@ -117,7 +124,7 @@ object InputTypes:
       case Left(error)  => sys.error(error)
 
     def from(value: Int, name: String): Either[String, PositiveInt] =
-      refineV[Positive](value).left.map(_ => s"$name must be > 0: $value")
+      refinedFrom[Positive](value, name, "> 0")
 
   final case class SourcePosition(line: NonNegativeInt, character: NonNegativeInt):
     @pure

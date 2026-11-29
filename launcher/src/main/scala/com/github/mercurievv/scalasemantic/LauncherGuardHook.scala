@@ -143,10 +143,8 @@ private[scalasemantic] object LauncherGuardHook:
       else
         val hooksKey = LauncherConfigMerge.findJsonKey(src, rootOpen + 1, rootClose, "hooks")
         if hooksKey < 0 then
-          val hadEntries = src.substring(rootOpen + 1, rootClose).trim.nonEmpty
           val block = s"\n  \"hooks\": {\n    \"PreToolUse\": [\n${entry(command)}\n    ]\n  }"
-          val comma = if hadEntries then "," else ""
-          Some(src.substring(0, rootOpen + 1) + block + comma + src.substring(rootOpen + 1))
+          Some(LauncherConfigMerge.insertMember(src, rootOpen, rootClose, block))
         else
           val hooksOpen = src.indexOf('{', src.indexOf(':', hooksKey))
           val hooksClose =
@@ -156,21 +154,17 @@ private[scalasemantic] object LauncherGuardHook:
             val preKey =
               LauncherConfigMerge.findJsonKey(src, hooksOpen + 1, hooksClose, "PreToolUse")
             if preKey < 0 then
-              val hadEntries = src.substring(hooksOpen + 1, hooksClose).trim.nonEmpty
-              val ins =
-                s"\n    \"PreToolUse\": [\n${entry(command)}\n    ]${
-                    if hadEntries then "," else ""
-                  }"
-              Some(src.substring(0, hooksOpen + 1) + ins + src.substring(hooksOpen + 1))
+              val pre = s"\n    \"PreToolUse\": [\n${entry(command)}\n    ]"
+              Some(LauncherConfigMerge.insertMember(src, hooksOpen, hooksClose, pre))
             else
               val arrOpen = src.indexOf('[', src.indexOf(':', preKey))
               val arrClose =
                 if arrOpen < 0 then -1 else LauncherConfigMerge.matchBracket(src, arrOpen)
               if arrClose < 0 then None
               else
-                val hadEntries = src.substring(arrOpen + 1, arrClose).trim.nonEmpty
-                val ins = s"\n${entry(command)}${if hadEntries then "," else ""}"
-                Some(src.substring(0, arrOpen + 1) + ins + src.substring(arrOpen + 1))
+                Some(
+                  LauncherConfigMerge.insertMember(src, arrOpen, arrClose, s"\n${entry(command)}")
+                )
 
   /** An install that predates a change to [[Matcher]] carries the old tool list, so the hook would
     * never be invoked for the tools added since. Rewrite that one entry's `"matcher"` value — the

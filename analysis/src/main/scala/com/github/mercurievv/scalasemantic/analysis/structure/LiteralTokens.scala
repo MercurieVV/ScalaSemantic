@@ -23,10 +23,7 @@ object LiteralTokens:
     * does not parse.
     */
   def in(text: String, ranges: Seq[(Int, Int)]): Option[List[Literal]] =
-    Try(dialects.Scala3(text).parse[Source].get).toOption.map { tree =>
-      val inRange: Position => Boolean =
-        if ranges.isEmpty then _ => true
-        else pos => ranges.exists((from, until) => pos.startLine >= from && pos.startLine < until)
+    TokenScanner.scan(text, ranges) { (tree, inRange) =>
       tree
         .collect {
           // A negative literal: report it once, with its sign, whichever shape the parser chose.
