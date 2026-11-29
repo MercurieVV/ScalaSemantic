@@ -20,11 +20,11 @@
   "mainSequenceDistance": {
     "domain": 0.9770114942528736,
     "mcp": 0,
-    "wire": 0.4185185185185185,
+    "wire": 0.4,
     "analysis": 0.25,
     "pc": 0.5,
     "core": 1,
-    "launcher": 0.8181818181818181
+    "launcher": 0
   },
   "customInTop10Centrality": [
     "com/github/mercurievv/scalasemantic/mcp/J.V#",
@@ -34,7 +34,7 @@
   "cloneGroups": 1,
   "crossModuleClones": 0,
   "mutableGlobals": 7,
-  "throws": 4,
-  "nulls": 20,
+  "throws": 2,
+  "nulls": 12,
   "tries": 21
 }
