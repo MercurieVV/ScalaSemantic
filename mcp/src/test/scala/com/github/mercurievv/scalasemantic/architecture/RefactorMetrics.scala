@@ -182,11 +182,12 @@ object RefactorMetrics:
     */
   val CohesionTolerance: Double = 0.005
 
-  /** Modules whose main-sequence distance is not ratcheted. `domain` is a pure data-model module:
-    * concrete and stable by design, so D ≈ 1 is expected and only gameable by do-nothing traits
-    * (approved by user 2026-11-28).
+  /** Modules whose main-sequence distance is not ratcheted. `domain` (pure data model) and `wire`
+    * (API contract: per-tool argument/result types) are concrete and stable by design: every new
+    * result type lowers abstractness, and only do-nothing traits would move D (approved by user:
+    * domain 2026-11-28, wire 2026-11-29).
     */
-  val DistanceExempt: Set[String] = Set("domain")
+  val DistanceExempt: Set[String] = Set("domain", "wire")
 
   /** Violations = metrics worse than the ratchet (cohesion beyond [[CohesionTolerance]]);
     * improvements are never flagged.
