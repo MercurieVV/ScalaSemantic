@@ -1,5 +1,5 @@
 {
-  "maxFileLines": 1593,
+  "maxFileLines": 1509,
   "filesOver400": 6,
   "forbiddenEdgeRefs": 3,
   "forbiddenEdges": [
@@ -33,7 +33,7 @@
     "com/github/mercurievv/scalasemantic/mcp/J.V#",
     "com/github/mercurievv/scalasemantic/mcp/J."
   ],
-  "jUses": 188,
+  "jUses": 162,
   "cloneGroups": 9,
   "crossModuleClones": 0,
   "mutableGlobals": 8,
