@@ -1366,3 +1366,33 @@ class McpSuite extends munit.FunSuite:
     assertEquals(TestJson.read(out(0))("id").num, 1.0)
     assertEquals(TestJson.read(out(1))("result")("tools").arr.size, 33)
   }
+
+  // Since Task 8 a request is decoded into the typed `RpcRequest` envelope first, so a malformed
+  // request that still carries an id is answered with -32600 instead of being dispatched.
+  test("a request whose method is not a string is an invalid request (-32600), answered by id") {
+    val r = Mcp
+      .handle(TestJson.obj("jsonrpc" -> "2.0", "id" -> 9, "method" -> 5), tools)
+      .getOrElse(fail("no response"))
+    assertEquals(r("id").num, 9.0)
+    assertEquals(r("error")("code").num.toInt, -32600)
+  }
+
+  test("a request without \"jsonrpc\" is an invalid request (-32600)") {
+    val r = Mcp
+      .handle(TestJson.obj("id" -> 3, "method" -> "tools/list"), tools)
+      .getOrElse(fail("no response"))
+    assertEquals(r("id").num, 3.0)
+    assertEquals(r("error")("code").num.toInt, -32600)
+  }
+
+  test("a non-string tool name or resource uri is -32602 naming the parameter") {
+    val badName = callResponseRaw("tools/call", TestJson.obj("name" -> 5))
+    assertEquals(badName("error")("code").num.toInt, -32602)
+    assertEquals(badName("error")("message").str, "name must be a string")
+    val badUri = callResponseRaw("resources/read", TestJson.obj("uri" -> TestJson.arr()))
+    assertEquals(badUri("error")("code").num.toInt, -32602)
+    assertEquals(badUri("error")("message").str, "uri must be a string")
+  }
+
+  private def callResponseRaw(method: String, params: Json): Json =
+    Mcp.handle(req(method, params), tools).getOrElse(fail("no response"))

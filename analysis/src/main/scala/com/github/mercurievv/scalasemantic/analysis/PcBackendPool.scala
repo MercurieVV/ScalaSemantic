@@ -45,10 +45,20 @@ final class PcBackendPool(
       )
     }
 
+  /** Closes every opened backend, even when one of them fails to close (each failure is logged),
+    * then forgets them all.
+    */
   def close(): Unit =
-    backends.values().asScala.foreach(_.close())
+    PcBackendPool
+      .closeAll(backends.values().asScala.toList)
+      .foreach(t => log(s"PC backend failed to close: $t"))
+    backends.clear()
 
 object PcBackendPool:
+  /** Closes each of `resources` independently; returns the failures, in order. */
+  def closeAll(resources: List[AutoCloseable]): List[Throwable] =
+    resources.flatMap(r => scala.util.Try(r.close()).failed.toOption)
+
   /** A build-target id that is safe for the presentation compiler (no path or URI characters). */
   def buildTargetId(moduleId: String): String =
     s"scala-semantic-pc-${moduleId.replaceAll("[^A-Za-z0-9_.-]", "_")}"

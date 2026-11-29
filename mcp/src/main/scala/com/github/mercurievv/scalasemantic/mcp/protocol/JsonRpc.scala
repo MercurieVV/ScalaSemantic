@@ -21,6 +21,10 @@ final case class RpcRequest(
 final case class RpcError(code: Int, message: String, data: Option[Json])
 
 object RpcError:
+  /** Reserved by JSON-RPC 2.0 for a line that is not JSON. Not sent: an unparsable line has no `id`
+    * to echo, and the stdio loop skips it (see `McpServer.process`) rather than answer with a
+    * `Json.Null` id, which clients cannot route. Kept so the code table stays complete.
+    */
   val ParseError: Int = -32700
   val InvalidRequest: Int = -32600
   val MethodNotFound: Int = -32601
@@ -48,8 +52,15 @@ object RpcResponse:
   def failure(id: Json, code: Int, message: String): RpcResponse =
     RpcResponse(Version, id, None, Some(RpcError(code, message, None)))
 
-  given Encoder.AsObject[RpcResponse] =
-    Encoder.AsObject.derived[RpcResponse].mapJsonObject(present)
+  /** `result` is always written when there is no `error`, even when it is `Json.Null`: a response
+    * must carry exactly one of the two.
+    */
+  given Encoder.AsObject[RpcResponse] = Encoder.AsObject.instance { r =>
+    val envelope = JsonObject("jsonrpc" -> Json.fromString(r.jsonrpc), "id" -> r.id)
+    r.error.fold(envelope.add("result", r.result.getOrElse(Json.Null)))(e =>
+      envelope.add("error", Encoder.AsObject[RpcError].encodeObject(e).toJson)
+    )
+  }
 
 /** An MCP content block; the server only sends text. */
 final case class ContentBlock(`type`: String, text: String) derives Encoder.AsObject

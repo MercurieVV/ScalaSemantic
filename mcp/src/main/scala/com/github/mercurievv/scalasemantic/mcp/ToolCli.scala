@@ -4,6 +4,7 @@ import com.github.mercurievv.scalasemantic.analysis.ProjectIndex
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.protocol.JsonText
 import io.circe.Json
+import io.circe.JsonObject
 import io.circe.parser
 
 import java.nio.file.Files
@@ -14,9 +15,8 @@ object ToolCli:
     val m = parse(args)
     val indexDir = m("index")
     val toolName = m("tool")
-    val argsJson = parser
-      .parse(m.getOrElse("args", "{}"))
-      .fold(e => sys.error(s"--args is not JSON: ${e.getMessage}"), identity)
+    val argsObject = argsObjectOf(m.getOrElse("args", "{}")).fold(exitWith, identity)
+    val argsJson = Json.fromJsonObject(argsObject)
     val root = Paths.get(m.getOrElse("root", "."))
 
     val ctx = ProjectIndex.fromDirs(Seq(indexDir))
@@ -48,10 +48,9 @@ object ToolCli:
         case Some(sourcePath) =>
           val uri = m("uri")
           val sourceText = new String(Files.readAllBytes(Paths.get(sourcePath)))
-          val withSource =
-            argsJson.mapObject(
-              _.add("source", Json.fromString(sourceText)).add("uri", Json.fromString(uri))
-            )
+          val withSource = Json.fromJsonObject(
+            argsObject.add("source", Json.fromString(sourceText)).add("uri", Json.fromString(uri))
+          )
           ctx.withCurrentJvmPc(root) { withPc =>
             runTool(Analyzer(withPc), withSource)
           }
@@ -59,6 +58,20 @@ object ToolCli:
           runTool(Analyzer(ctx), argsJson)
 
       println(output)
+
+  /** `--args` as a JSON object. Unparsable text, an array or a scalar is an error: silently running
+    * the tool with no arguments would answer a different question than the one asked.
+    */
+  private[mcp] def argsObjectOf(raw: String): Either[String, JsonObject] =
+    parser
+      .parse(raw)
+      .left
+      .map(e => s"--args is not JSON: ${e.getMessage}")
+      .flatMap(_.asObject.toRight("--args must be a JSON object"))
+
+  private def exitWith(message: String): Nothing =
+    System.err.println(message)
+    sys.exit(2)
 
   private def parse(args: Array[String]): Map[String, String] =
     def loop(idx: Int, acc: Map[String, String]): Map[String, String] =

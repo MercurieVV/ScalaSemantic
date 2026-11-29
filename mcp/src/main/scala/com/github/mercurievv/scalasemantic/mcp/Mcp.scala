@@ -87,12 +87,8 @@ object Mcp:
     * its backends for the lifetime of the process.
     */
   private[mcp] def rebuildState(root: Path, reason: String, log: String => Unit): McpState =
-    Option(stateCache.remove(root)).foreach(old =>
-      scala.util
-        .Try(old.pcBackends.foreach(_.close()))
-        .failed
-        .foreach(t => log(s"Failed to close presentation-compiler backends for $root: $t"))
-    )
+    // PcBackendPool.close logs and survives a failing backend, so no guard is needed here.
+    Option(stateCache.remove(root)).foreach(_.pcBackends.foreach(_.close()))
     log(s"Rebuilding Analyzer for workspace root: $root ($reason)")
     val next = stateFactory.get()(root)
     val _ = stateCache.put(root, next)
@@ -275,7 +271,15 @@ object Mcp:
     val method = req.method
     val idOpt = req.id.filterNot(_.isNull)
     val params = req.params.getOrElse(JsonObject.empty)
-    def param(key: String): Option[String] = params(key).flatMap(_.asString)
+    // A string parameter: absent or `Json.Null` is `None`; any other non-string is a bad request
+    // whose message names the parameter (not a silent fallback to "").
+    def param(key: String): Either[String, Option[String]] =
+      Json
+        .fromJsonObject(params)
+        .hcursor
+        .get[Option[String]](key)
+        .left
+        .map(_ => s"$key must be a string")
     // Every answering request re-checks the index against disk first: a stale answer is
     // indistinguishable from a correct one, so the check cannot be left to the caller (#290).
     if method == "tools/call" || method == "tools/list" then ensureFresh()
@@ -283,7 +287,7 @@ object Mcp:
 
     method match
       case "initialize" =>
-        val pv = param("protocolVersion").getOrElse(ProtocolVersion)
+        val pv = param("protocolVersion").toOption.flatten.getOrElse(ProtocolVersion)
         idOpt.map(id =>
           ok(
             id,
@@ -313,22 +317,28 @@ object Mcp:
 
       case "tools/call" =>
         idOpt.map { id =>
-          val name = param("name").getOrElse("")
           val args = params("arguments").getOrElse(Json.obj())
-          currentTools.find(_.name == name) match
-            case None       => err(id, RpcError.InvalidParams, s"Unknown tool: $name")
-            case Some(tool) =>
-              onToolCall(name, args)
-              runToolGuarded(id, name, tool, args, structured)
+          param("name") match
+            case Left(msg)   => err(id, RpcError.InvalidParams, msg)
+            case Right(name) =>
+              val toolName = name.getOrElse("")
+              currentTools.find(_.name == toolName) match
+                case None       => err(id, RpcError.InvalidParams, s"Unknown tool: $toolName")
+                case Some(tool) =>
+                  onToolCall(toolName, args)
+                  runToolGuarded(id, toolName, tool, args, structured)
         }
 
       case "resources/list"           => idOpt.map(id => ok(id, OutputSchemaResources.list))
       case "resources/templates/list" => idOpt.map(id => ok(id, OutputSchemaResources.templates))
       case "resources/read"           =>
         idOpt.map: id =>
-          OutputSchemaResources
-            .read(param("uri").getOrElse(""), currentTools)
-            .fold(msg => err(id, RpcError.ResourceNotFound, msg), result => ok(id, result))
+          param("uri") match
+            case Left(msg)  => err(id, RpcError.InvalidParams, msg)
+            case Right(uri) =>
+              OutputSchemaResources
+                .read(uri.getOrElse(""), currentTools)
+                .fold(msg => err(id, RpcError.ResourceNotFound, msg), result => ok(id, result))
       case "ping"                              => idOpt.map(id => ok(id, Json.obj()))
       case m if m.startsWith("notifications/") => None
       case _ => idOpt.map(id => err(id, RpcError.MethodNotFound, s"Method not found: $method"))
@@ -517,9 +527,8 @@ object Mcp:
     val rootPath = Paths.get(root).toAbsolutePath.nn
     val currentLog: String => Unit = if logging.active then fileLogger(rootPath) else (_ => ())
     Mcp.log.set(currentLog)
-    // Acquire the (optional) PC backend through the #140 bracket helper so the compiler instance
-    // is always shut down when the server exits — normally, on EOF, or on an unhandled exception —
-    // without a hand-rolled try/finally here.
+    // Every state built from here on is cached in `stateCache`; the `finally` below closes the
+    // presentation-compiler backends of each one when the loop ends (EOF or an unhandled throwable).
     stateCache.clear()
     val explicitClasspath = explicitClasspathSpec(classpath)
     Mcp.stateFactory.set(path =>

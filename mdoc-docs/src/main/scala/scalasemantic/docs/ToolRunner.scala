@@ -5,9 +5,9 @@ import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.mcp.McpTools
 import com.github.mercurievv.scalasemantic.mcp.Tool
 import com.github.mercurievv.scalasemantic.mcp.protocol.JsonText
-import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import io.circe.Json
+import io.circe.JsonObject
 import io.circe.parser
 
 import java.nio.file.Files
@@ -55,15 +55,29 @@ object ToolRunner:
   private def parse(s: String): Json =
     parser.parse(s).fold(e => sys.error(s"not JSON: ${e.getMessage}"), identity)
 
-  private def field(j: Json, key: String): Option[Json] = j.asObject.flatMap(_(key))
+  /** `key` of object `j`; an explicit `Json.Null` counts as absent. */
+  private def field(j: Json, key: String): Option[Json] =
+    j.asObject.flatMap(_(key)).filterNot(_.isNull)
 
-  private def text(j: Json, key: String): Option[String] = field(j, key).flatMap(_.asString)
+  /** `key` read as `what`: absent is `None`, present with another type fails the doc build. */
+  private def typed[A](j: Json, key: String, what: String)(read: Json => Option[A]): Option[A] =
+    field(j, key).map(v =>
+      read(v).getOrElse(sys.error(s"docs JSON: '$key' must be $what, got: ${v.noSpaces.take(80)}"))
+    )
+
+  private def text(j: Json, key: String): Option[String] = typed(j, key, "a string")(_.asString)
 
   private def flag(j: Json, key: String): Boolean =
-    field(j, key).flatMap(_.asBoolean).contains(true)
+    typed(j, key, "a boolean")(_.asBoolean).contains(true)
 
   private def children(j: Json): List[Json] =
-    field(j, "children").flatMap(_.asArray).map(_.toList).getOrElse(Nil)
+    typed(j, "children", "an array")(_.asArray.map(_.toList)).getOrElse(Nil)
+
+  /** Fence arguments: a JSON object, or the doc build fails. */
+  private def argsObject(args: String): JsonObject =
+    parse(args).asObject.getOrElse(
+      sys.error(s"tool arguments must be a JSON object: ${args.take(80)}")
+    )
 
   /** A scalar as shown to a reader: a string bare, anything else as compact JSON. */
   private def shown(v: Json): String = v.asString.getOrElse(v.noSpaces)
@@ -79,11 +93,11 @@ object ToolRunner:
     */
   def runWithSource(tool: String, args: String, uri: String, sourcePath: String): String =
     val sourceText = new String(Files.readAllBytes(Paths.get(sourcePath)))
-    val argsJson = parse(args).mapObject(
-      _.add("source", Json.fromString(sourceText)).add("uri", Json.fromString(uri))
+    val argsJson = Json.fromJsonObject(
+      argsObject(args).add("source", Json.fromString(sourceText)).add("uri", Json.fromString(uri))
     )
-    PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
-      val tools = McpTools.all(Analyzer(AnalysisContext(index, Some(backend))), root)
+    AnalysisContext(index).withCurrentJvmPc(root) { withPc =>
+      val tools = McpTools.all(Analyzer(withPc), root)
       JsonText.pretty(toolByName(tools, tool).run(argsJson))
     }
 
