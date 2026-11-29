@@ -51,8 +51,13 @@ Every tool example on this page is **executed at docs build time** by the real S
 Resolve names to their definitions, locate enriched source and surrounding context.
 
 ```scala mdoc:invisible
-import com.github.mercurievv.scalasemantic.mcp.J
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import io.circe.{ACursor, parser}
+// first symbol of a find_symbol result, or "unknown"
+def firstSymbol(raw: String): String =
+  parser.parse(raw).toOption
+    .flatMap(_.hcursor.downField("symbols").downN(0).get[String]("symbol").toOption)
+    .getOrElse("unknown")
+def field(c: ACursor, k: String): String = c.get[String](k).getOrElse("")
 ```
 
 ### find_symbol
@@ -131,10 +136,10 @@ println(scalasemantic.docs.ToolRunner.requestMarkdown("source_ranges", rangesWid
 ```
 
 ```scala mdoc:passthrough
-val rangesWideResult = J.read(rangesWideRaw)("results").arr.head
+val rangesWideResult = parser.parse(rangesWideRaw).toOption.get.hcursor.downField("results").downN(0)
 println(scalasemantic.docs.ToolRunner.wordDiffComponent(
   scalasemantic.docs.ToolRunner.sourceRangesDiff(
-    rangesWideResult("uri").str, rangesWideResult("requestedRange").str, rangesWideResult("source").str)))
+    field(rangesWideResult, "uri"), field(rangesWideResult, "requestedRange"), field(rangesWideResult, "source"))))
 ```
 
 ```scala mdoc:passthrough
@@ -155,8 +160,7 @@ Who calls what, value flow, and reachability.
 
 ```scala mdoc:passthrough
 val useSym = scalasemantic.docs.ToolRunner.run("find_symbol", """{"query":"transform"}""")
-val useData = J.read(useSym)
-val useSymbol = if useData("count").num.toInt > 0 then useData("symbols")(0)("symbol").str else "unknown"
+val useSymbol = firstSymbol(useSym)
 println(scalasemantic.docs.ToolRunner.runPretty("find_usages", s"""{"symbol":"$useSymbol"}"""))
 ```
 
@@ -236,8 +240,7 @@ Types, supertypes, subtypes, overloads, and member lists.
 
 ```scala mdoc:passthrough
 val procSym = scalasemantic.docs.ToolRunner.run("find_symbol", """{"query":"Processor"}""")
-val procData = J.read(procSym)
-val procSymbol = if procData("count").num.toInt > 0 then procData("symbols")(0)("symbol").str else "unknown"
+val procSymbol = firstSymbol(procSym)
 println(scalasemantic.docs.ToolRunner.runPretty("class_hierarchy", s"""{"symbol":"$procSymbol"}"""))
 ```
 
@@ -253,8 +256,7 @@ overload set visible on the type, not just the ones declared locally.
 
 ```scala mdoc:passthrough
 val fmtSym = scalasemantic.docs.ToolRunner.run("find_symbol", """{"query":"format"}""")
-val fmtData = J.read(fmtSym)
-val fmtSymbol = if fmtData("count").num.toInt > 0 then fmtData("symbols")(0)("symbol").str else "unknown"
+val fmtSymbol = firstSymbol(fmtSym)
 println(scalasemantic.docs.ToolRunner.runPretty("find_overloads", s"""{"symbol":"$fmtSymbol"}"""))
 ```
 
@@ -268,8 +270,7 @@ println(scalasemantic.docs.ToolRunner.runPretty("find_overloads", s"""{"symbol":
 
 ```scala mdoc:passthrough
 val memSym = scalasemantic.docs.ToolRunner.run("find_symbol", """{"query":"UpperProcessor"}""")
-val memData = J.read(memSym)
-val memSymbol = if memData("count").num.toInt > 0 then memData("symbols")(0)("symbol").str else "unknown"
+val memSymbol = firstSymbol(memSym)
 println(scalasemantic.docs.ToolRunner.runPretty("members", s"""{"symbol":"$memSymbol"}"""))
 ```
 
@@ -443,8 +444,7 @@ The tool returns exact line and character ranges for every reference. No over-ma
 
 ```scala mdoc:passthrough
 val renSym = scalasemantic.docs.ToolRunner.run("find_symbol", """{"query":"transform"}""")
-val renData = J.read(renSym)
-val renSymbol = if renData("count").num.toInt > 0 then renData("symbols")(0)("symbol").str else "unknown"
+val renSymbol = firstSymbol(renSym)
 println(scalasemantic.docs.ToolRunner.runPretty("rename_plan", s"""{"symbol":"$renSymbol","newName":"apply"}"""))
 ```
 
@@ -465,11 +465,9 @@ scope and remains the caller's responsibility.
 
 ```scala mdoc:passthrough
 val batchSym1 = scalasemantic.docs.ToolRunner.run("find_symbol", """{"query":"transform"}""")
-val batchData1 = J.read(batchSym1)
-val batchSymbol1 = if batchData1("count").num.toInt > 0 then batchData1("symbols")(0)("symbol").str else "unknown"
+val batchSymbol1 = firstSymbol(batchSym1)
 val batchSym2 = scalasemantic.docs.ToolRunner.run("find_symbol", """{"query":"calculateTotal"}""")
-val batchData2 = J.read(batchSym2)
-val batchSymbol2 = if batchData2("count").num.toInt > 0 then batchData2("symbols")(0)("symbol").str else "unknown"
+val batchSymbol2 = firstSymbol(batchSym2)
 println(scalasemantic.docs.ToolRunner.runPretty(
   "batch_rename_plan",
   s"""{"renames":[{"symbol":"$batchSymbol1","newName":"apply"},{"symbol":"$batchSymbol2","newName":"total"}]}"""))
@@ -485,8 +483,7 @@ println(scalasemantic.docs.ToolRunner.runPretty(
 
 ```scala mdoc:passthrough
 val movSym = scalasemantic.docs.ToolRunner.run("find_symbol", """{"query":"calculateTotal"}""")
-val movData = J.read(movSym)
-val movSymbol = if movData("count").num.toInt > 0 then movData("symbols")(0)("symbol").str else "unknown"
+val movSymbol = firstSymbol(movSym)
 println(scalasemantic.docs.ToolRunner.runPretty("move_plan", s"""{"symbol":"$movSymbol","newOwner":"com/example/math/"}"""))
 ```
 
