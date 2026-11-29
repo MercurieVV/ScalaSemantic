@@ -156,13 +156,26 @@ object SemanticIndex:
   /** Recursively scan `roots` for `*.semanticdb` files and load them. */
   def fromRoots(roots: Seq[Path]): SemanticIndex =
     val files = roots.filter(Files.exists(_)).flatMap(findSemanticdb)
-    val docs = files.flatMap { f =>
+    val loaded = files.flatMap { f =>
       try
-        val bytes = Files.readAllBytes(f)
-        s.TextDocuments.parseFrom(bytes).documents
+        val written = Files.getLastModifiedTime(f).toMillis
+        s.TextDocuments.parseFrom(Files.readAllBytes(f)).documents.map(_ -> written)
       catch case _: IOException => Nil
-    }.toVector
-    new SemanticIndex(docs)
+    }
+    new SemanticIndex(newestPerUri(loaded))
+
+  /** One document per source uri. A build can hold several SemanticDB copies of one source (Mill's
+    * scalafix task writes `semanticDbDataDetailed.dest` next to `compile.dest`); loading every copy
+    * would count each symbol, occurrence and clone once per copy. The most recently written copy
+    * wins; on a tie the first one found is kept. Document order follows first appearance.
+    */
+  private[semanticdb] def newestPerUri(
+      loaded: Seq[(s.TextDocument, Long)]
+  ): Vector[s.TextDocument] =
+    val newest = loaded.foldLeft(Map.empty[String, (s.TextDocument, Long)]) { case (acc, (d, t)) =>
+      if acc.get(d.uri).exists(_._2 >= t) then acc else acc.updated(d.uri, d -> t)
+    }
+    loaded.iterator.map(_._1.uri).distinct.flatMap(u => newest.get(u).map(_._1)).toVector
 
   def fromProject(projectRoot: String): SemanticIndex =
     fromRoots(Seq(Paths.get(projectRoot)))
