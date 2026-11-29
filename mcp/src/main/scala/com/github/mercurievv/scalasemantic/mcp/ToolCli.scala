@@ -2,8 +2,9 @@ package com.github.mercurievv.scalasemantic.mcp
 
 import com.github.mercurievv.scalasemantic.analysis.ProjectIndex
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.protocol.JsonText
 import io.circe.Json
+import io.circe.parser
 
 import java.nio.file.Files
 import java.nio.file.Paths
@@ -13,7 +14,9 @@ object ToolCli:
     val m = parse(args)
     val indexDir = m("index")
     val toolName = m("tool")
-    val argsJson = J.read(m.getOrElse("args", "{}"))
+    val argsJson = parser
+      .parse(m.getOrElse("args", "{}"))
+      .fold(e => sys.error(s"--args is not JSON: ${e.getMessage}"), identity)
     val root = Paths.get(m.getOrElse("root", "."))
 
     val ctx = ProjectIndex.fromDirs(Seq(indexDir))
@@ -27,7 +30,7 @@ object ToolCli:
       val tool = tools
         .find(_.name == toolName)
         .getOrElse(sys.error(s"unknown tool: $toolName (have: ${tools.map(_.name).mkString(",")})"))
-      J.write(tool.run(args), indent = 2)
+      JsonText.pretty(tool.run(args))
 
     // `--describe` short-circuits before running any tool and dumps EVERY tool's live
     // `description` (the same string an MCP client sees via `tools/list`) as one JSON array, in one
@@ -36,15 +39,19 @@ object ToolCli:
     // build with dozens of tool sections).
     if m.contains("describe") then
       val tools = McpTools.all(Analyzer(ctx), root)
-      val descriptions = tools.map(t => J.obj("name" -> t.name, "description" -> t.description))
-      println(J.write(J.arr(descriptions*), indent = 2))
+      val descriptions = tools.map(t =>
+        Json.obj("name" -> Json.fromString(t.name), "description" -> Json.fromString(t.description))
+      )
+      println(JsonText.pretty(Json.fromValues(descriptions)))
     else
       val output = m.get("source") match
         case Some(sourcePath) =>
           val uri = m("uri")
           val sourceText = new String(Files.readAllBytes(Paths.get(sourcePath)))
           val withSource =
-            argsJson.withFields(List("source" -> J.str(sourceText), "uri" -> J.str(uri)))
+            argsJson.mapObject(
+              _.add("source", Json.fromString(sourceText)).add("uri", Json.fromString(uri))
+            )
           ctx.withCurrentJvmPc(root) { withPc =>
             runTool(Analyzer(withPc), withSource)
           }

@@ -2,7 +2,7 @@ package com.github.mercurievv.scalasemantic.mcp
 
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import io.circe.Json
 
@@ -77,31 +77,31 @@ class McpFreshnessSuite extends munit.FunSuite:
   private val boom = Tool(
     "boom",
     "throws a fatal error",
-    J.obj("type" -> "object", "properties" -> J.obj()),
+    TestJson.obj("type" -> "object", "properties" -> TestJson.obj()),
     _ => throw new StackOverflowError("simulated deep recursion") // scalafix:ok DisableSyntax.throw
   )
 
   private def call(name: String, args: Json): Json =
-    val req = J.obj(
+    val req = TestJson.obj(
       "jsonrpc" -> "2.0",
       "id" -> 1,
       "method" -> "tools/call",
-      "params" -> J.obj("name" -> name, "arguments" -> args)
+      "params" -> TestJson.obj("name" -> name, "arguments" -> args)
     )
     val resp = Mcp.handle(req, Nil).getOrElse(fail("no response"))
-    J.read(resp("result")("content")(0)("text").str)
+    TestJson.read(resp("result")("content")(0)("text").str)
 
   test("a recompile is picked up without any set_workspace_root or refresh_workspace call") {
     val root = Files.createTempDirectory("mcp-stale").nn
     writeSemanticdb(root, "Alpha.scala", doc("Alpha.scala", "Alpha", "demo/Alpha#"))
 
     withServerState(root) { builds =>
-      assertEquals(call("find_symbol", J.obj("query" -> "Beta"))("count").num, 0.0)
+      assertEquals(call("find_symbol", TestJson.obj("query" -> "Beta"))("count").num, 0.0)
 
       // The "recompile": a new semanticdb file appears under the same root.
       writeSemanticdb(root, "Beta.scala", doc("Beta.scala", "Beta", "demo/Beta#"))
 
-      val after = call("find_symbol", J.obj("query" -> "Beta"))
+      val after = call("find_symbol", TestJson.obj("query" -> "Beta"))
       assertEquals(after("count").num, 1.0, "the freshly compiled symbol must be visible")
       assertEquals(after("symbols")(0)("symbol").str, "demo/Beta#")
       assertEquals(builds.get(), 2, "exactly one rebuild, triggered by the changed fingerprint")
@@ -117,13 +117,13 @@ class McpFreshnessSuite extends munit.FunSuite:
     writeSemanticdb(root, "Alpha.scala", doc("Alpha.scala", "Alpha", "demo/Alpha#"))
 
     withServerState(root) { builds =>
-      assertEquals(call("find_symbol", J.obj("query" -> "Beta"))("count").num, 0.0)
-      val runToHelper = J.obj("from" -> "demo/Beta#run().", "to" -> "demo/Beta#helper().")
+      assertEquals(call("find_symbol", TestJson.obj("query" -> "Beta"))("count").num, 0.0)
+      val runToHelper = TestJson.obj("from" -> "demo/Beta#run().", "to" -> "demo/Beta#helper().")
       assertEquals(call("call_path", runToHelper)("reachable").bool, false)
-      val renameBeta = J.obj("symbol" -> "demo/Beta#", "newName" -> "Gamma")
-      val implicitsOfBeta = J.obj("type" -> "demo/Beta#")
+      val renameBeta = TestJson.obj("symbol" -> "demo/Beta#", "newName" -> "Gamma")
+      val implicitsOfBeta = TestJson.obj("type" -> "demo/Beta#")
       assert(!call("resolve_implicits", implicitsOfBeta).toString.contains("demo/provided()."))
-      assert(!call("structure", J.obj()).toString.contains("demo/Beta#"))
+      assert(!call("structure", TestJson.obj()).toString.contains("demo/Beta#"))
       assertEquals(call("rename_plan", renameBeta)("editCount").num, 0.0)
 
       // Beta is a class (a structure node) and `provided` a given of it (an implicit producer).
@@ -168,11 +168,11 @@ class McpFreshnessSuite extends munit.FunSuite:
       )
       writeSemanticdb(root, "Beta.scala", beta)
 
-      val found = call("find_symbol", J.obj("query" -> "Beta"))
+      val found = call("find_symbol", TestJson.obj("query" -> "Beta"))
       assertEquals(found("count").num, 1.0, "symbols: find_symbol")
-      val usages = call("find_usages", J.obj("symbol" -> "demo/Beta#"))
+      val usages = call("find_usages", TestJson.obj("symbol" -> "demo/Beta#"))
       assertEquals(usages("definitions").arr.size, 1, "symbols: find_usages")
-      val outline = call("document_outline", J.obj("uri" -> "Beta.scala"))
+      val outline = call("document_outline", TestJson.obj("uri" -> "Beta.scala"))
       assertEquals(outline("outline")(0)("name").str, "Beta", "source: document_outline")
       assertEquals(call("call_path", runToHelper)("reachable").bool, true, "callGraph: call_path")
       assert(
@@ -180,7 +180,10 @@ class McpFreshnessSuite extends munit.FunSuite:
         "implicits: resolve_implicits"
       )
       assertEquals(call("rename_plan", renameBeta)("editCount").num, 1.0, "plans: rename_plan")
-      assert(call("structure", J.obj()).toString.contains("demo/Beta#"), "structure: structure")
+      assert(
+        call("structure", TestJson.obj()).toString.contains("demo/Beta#"),
+        "structure: structure"
+      )
       assertEquals(builds.get(), 2, "one rebuild serves every group")
     }
   }
@@ -191,7 +194,7 @@ class McpFreshnessSuite extends munit.FunSuite:
 
     withServerState(root) { builds =>
       (1 to 3).foreach { _ =>
-        val _ = call("find_symbol", J.obj("query" -> "Alpha"))
+        val _ = call("find_symbol", TestJson.obj("query" -> "Alpha"))
       }
       assertEquals(builds.get(), 1, "the initial build only")
     }
@@ -204,18 +207,18 @@ class McpFreshnessSuite extends munit.FunSuite:
     writeSource(root, "Alpha.test.scala")
 
     withServerState(root) { _ =>
-      val res = call("find_symbol", J.obj("query" -> "Nothingness"))
+      val res = call("find_symbol", TestJson.obj("query" -> "Nothingness"))
       assertEquals(res("count").num, 0.0)
       val hint = res.obj.get("coverageHint").map(_.str).getOrElse("")
       assert(hint.contains("1 of 2"), hint)
       assert(hint.contains("--test"), hint)
 
       // A non-empty answer carries no hint — the point is to flag ambiguous zeros, not to nag.
-      val found = call("find_symbol", J.obj("query" -> "Alpha"))
+      val found = call("find_symbol", TestJson.obj("query" -> "Alpha"))
       assertEquals(found("count").num, 1.0)
       assert(found.obj.get("coverageHint").isEmpty, found.noSpaces)
 
-      val cov = call("get_workspace_root", J.obj())("coverage")
+      val cov = call("get_workspace_root", TestJson.obj())("coverage")
       assertEquals(cov("sources").num, 2.0)
       assertEquals(cov("indexed").num, 1.0)
       assertEquals(cov("unindexed")(0).str, "Alpha.test.scala")
@@ -228,7 +231,7 @@ class McpFreshnessSuite extends munit.FunSuite:
     writeSource(root, "Alpha.scala")
 
     withServerState(root) { _ =>
-      val res = call("find_symbol", J.obj("query" -> "Nothingness"))
+      val res = call("find_symbol", TestJson.obj("query" -> "Nothingness"))
       assertEquals(res("count").num, 0.0)
       assert(res.obj.get("coverageHint").isEmpty, res.noSpaces)
     }
@@ -240,11 +243,11 @@ class McpFreshnessSuite extends munit.FunSuite:
     val savedState = Mcp.state.get()
     try
       Mcp.state.set(None)
-      val req = J.obj(
+      val req = TestJson.obj(
         "jsonrpc" -> "2.0",
         "id" -> 7,
         "method" -> "tools/call",
-        "params" -> J.obj("name" -> "boom", "arguments" -> J.obj())
+        "params" -> TestJson.obj("name" -> "boom", "arguments" -> TestJson.obj())
       )
       val resp = Mcp.handle(req, List(boom)).getOrElse(fail("no response"))
       assertEquals(resp("result")("isError").bool, true)
@@ -265,7 +268,7 @@ class McpFreshnessSuite extends munit.FunSuite:
       )
       val out = Mcp.process(in, List(boom)).toList
       assertEquals(out.size, 2, "the loop must keep running after the fatal call")
-      assertEquals(J.read(out(1))("id").num, 2.0)
+      assertEquals(TestJson.read(out(1))("id").num, 2.0)
     finally Mcp.state.set(savedState)
   }
 
@@ -293,7 +296,7 @@ class McpFreshnessSuite extends munit.FunSuite:
         """{"jsonrpc":"2.0","method":"notifications/initialized","params":{}}""",
         """not json at all"""
       )
-      val out = Mcp.process(in, Nil).toList.map(J.read(_))
+      val out = Mcp.process(in, Nil).toList.map(TestJson.read(_))
       assertEquals(out.size, 1, "only the request with an id is answerable")
       assertEquals(out.head("id").num, 11.0)
       assertEquals(out.head("error")("code").num, -32603.0)
@@ -305,11 +308,11 @@ class McpFreshnessSuite extends munit.FunSuite:
   }
 
   test("requestId echoes a usable id and refuses one that is absent or null") {
-    assertEquals(Mcp.requestId(J.obj("id" -> 4)).map(_.num), Some(4.0))
-    assertEquals(Mcp.requestId(J.obj("id" -> "abc")).map(_.str), Some("abc"))
-    assertEquals(Mcp.requestId(J.obj("method" -> "ping")), None, "a notification has no id")
-    assertEquals(Mcp.requestId(J.obj("id" -> Json.Null)), None, "null is not an id")
-    assertEquals(Mcp.requestId(J.str("not an object")), None, "never throws on a non-object")
+    assertEquals(Mcp.requestId(TestJson.obj("id" -> 4)).map(_.num), Some(4.0))
+    assertEquals(Mcp.requestId(TestJson.obj("id" -> "abc")).map(_.str), Some("abc"))
+    assertEquals(Mcp.requestId(TestJson.obj("method" -> "ping")), None, "a notification has no id")
+    assertEquals(Mcp.requestId(TestJson.obj("id" -> Json.Null)), None, "null is not an id")
+    assertEquals(Mcp.requestId(TestJson.str("not an object")), None, "never throws on a non-object")
   }
 
   test(

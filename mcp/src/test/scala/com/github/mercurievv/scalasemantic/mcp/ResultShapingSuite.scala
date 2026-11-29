@@ -2,7 +2,7 @@ package com.github.mercurievv.scalasemantic.mcp
 
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import com.github.mercurievv.scalasemantic.wire.api.*
 import io.circe.Json
@@ -27,16 +27,16 @@ class ResultShapingSuite extends ScalaCheckSuite:
   private val listGen: Gen[Json] =
     Gen
       .listOf(Gen.choose(0, 50))
-      .map(xs => J.arrOf(xs.map(i => (J.num(i): Json))))
+      .map(xs => TestJson.arrOf(xs.map(i => (TestJson.num(i): Json))))
   private val scalarGen: Gen[Json] =
     Gen.oneOf(
-      Gen.alphaStr.map(s => J.str(s): Json),
-      Gen.choose(0, 99).map(n => J.num(n): Json)
+      Gen.alphaStr.map(s => TestJson.str(s): Json),
+      Gen.choose(0, 99).map(n => TestJson.num(n): Json)
     )
   private val objGen: Gen[Json] =
     Gen
       .listOf(Gen.zip(keyGen, Gen.oneOf(listGen, scalarGen)))
-      .map(kvs => J.objOf(kvs.distinctBy(_._1)))
+      .map(kvs => TestJson.objOf(kvs.distinctBy(_._1)))
 
   private def entries(o: Json): List[(String, Json)] = o.obj.toList
   private def arraysOf(o: Json): List[(String, List[Json])] =
@@ -88,9 +88,9 @@ class ResultShapingSuite extends ScalaCheckSuite:
   // ---- projection into lists ---------------------------------------------------------------
 
   test("fields: `list.key` projects the items of a list, control keys survive"):
-    val in = J.read("""{"items":[{"a":1,"b":2},{"a":3}],"x":1,"found":false}""")
+    val in = TestJson.read("""{"items":[{"a":1,"b":2},{"a":3}],"x":1,"found":false}""")
     val out = ResultShaping.shape(Spec(None, false, Some(List("items.a"))), in)
-    assertEquals(out, J.read("""{"items":[{"a":1},{"a":3}],"found":false}"""))
+    assertEquals(out, TestJson.read("""{"items":[{"a":1},{"a":3}],"found":false}"""))
 
   // ---- through the real tools/call path ----------------------------------------------------
 
@@ -102,11 +102,11 @@ class ResultShapingSuite extends ScalaCheckSuite:
   // Straight to the function `tools/call` uses, with this suite's own tool instances: going through
   // `Mcp.handle` would consult the process-global `Mcp` state (`activeTools`), which other suites
   // replace, making the answer depend on suite order.
-  private def call(name: String, args: (String, J.V)*): Json =
+  private def call(name: String, args: (String, TestJson.V)*): Json =
     val tool = tools.find(_.name == name).getOrElse(fail(s"no $name"))
-    Mcp.shapedResult(tool, J.obj(args*), structured = true)
+    Mcp.shapedResult(tool, TestJson.obj(args*), structured = true)
 
-  private def payload(res: Json): Json = J.read(res("content")(0)("text").str)
+  private def payload(res: Json): Json = TestJson.read(res("content")(0)("text").str)
 
   test("countOnly: members answer shrinks to counts; no structuredContent for a shaped result"):
     val full = payload(call("members", "symbol" -> Members))
@@ -118,13 +118,15 @@ class ResultShapingSuite extends ScalaCheckSuite:
 
   test("fields: keeps only what was asked for"):
     assertEquals(
-      payload(call("members", "symbol" -> Members, "fields" -> J.arr("name"))).obj.keySet.toSet,
+      payload(
+        call("members", "symbol" -> Members, "fields" -> TestJson.arr("name"))
+      ).obj.keySet.toSet,
       Set("name")
     )
 
   test("fields on a miss: the control key `found` still tells the caller it was a miss"):
     val shaped =
-      payload(call("members", "symbol" -> "no/such/Type#", "fields" -> J.arr("name")))
+      payload(call("members", "symbol" -> "no/such/Type#", "fields" -> TestJson.arr("name")))
     assertEquals(shaped("found").bool, false)
 
   test("limit: caps lists and reports the original size"):

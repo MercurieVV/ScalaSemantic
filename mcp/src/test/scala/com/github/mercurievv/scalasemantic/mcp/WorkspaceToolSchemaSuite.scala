@@ -2,7 +2,7 @@ package com.github.mercurievv.scalasemantic.mcp
 
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import com.github.mercurievv.scalasemantic.wire.api.IndexCoverage
 import com.github.mercurievv.scalasemantic.wire.api.WorkspaceRootResult
@@ -24,7 +24,11 @@ class WorkspaceToolSchemaSuite extends munit.FunSuite:
   private def schemaOf(name: String): Json =
     tool(name).outputSchema.getOrElse(fail(s"$name has no outputSchema"))
   private def conforms(name: String, res: Json): Unit =
-    assertEquals(SchemaConformance.violations(schemaOf(name), res), Nil, J.write(res).take(300))
+    assertEquals(
+      SchemaConformance.violations(schemaOf(name), res),
+      Nil,
+      TestJson.write(res).take(300)
+    )
 
   private val WorkspaceTools =
     List("set_workspace_root", "refresh_workspace", "get_workspace_root", "output_schema", "batch")
@@ -33,9 +37,9 @@ class WorkspaceToolSchemaSuite extends munit.FunSuite:
     assertEquals(tools.filter(_.outputSchema.isEmpty).map(_.name), Nil)
 
   test("get_workspace_root conforms and keeps the coverage triple"):
-    val res = tool("get_workspace_root").run(J.obj())
+    val res = tool("get_workspace_root").run(TestJson.obj())
     conforms("get_workspace_root", res)
-    assert(res.obj.contains("root"), J.write(res))
+    assert(res.obj.contains("root"), TestJson.write(res))
     assertEquals(res("coverage").obj.keySet.toSet, Set("sources", "indexed", "unindexed"))
 
   test("set_workspace_root and refresh_workspace declare the index they loaded"):
@@ -74,15 +78,18 @@ class WorkspaceToolSchemaSuite extends munit.FunSuite:
     conforms("refresh_workspace", TypedTool.encode(failedCompile))
 
   test("output_schema conforms for one tool and for every tool"):
-    conforms("output_schema", tool("output_schema").run(J.obj("tool" -> "find_symbol")))
-    conforms("output_schema", tool("output_schema").run(J.obj()))
+    conforms("output_schema", tool("output_schema").run(TestJson.obj("tool" -> "find_symbol")))
+    conforms("output_schema", tool("output_schema").run(TestJson.obj()))
 
   test("batch conforms with an ok call and a failed one"):
     val res = tool("batch").run(
-      J.obj(
-        "calls" -> J.arr(
-          J.obj("tool" -> "find_symbol", "args" -> J.obj("query" -> "Analyzer", "limit" -> 1)),
-          J.obj("tool" -> "no_such_tool")
+      TestJson.obj(
+        "calls" -> TestJson.arr(
+          TestJson.obj(
+            "tool" -> "find_symbol",
+            "args" -> TestJson.obj("query" -> "Analyzer", "limit" -> 1)
+          ),
+          TestJson.obj("tool" -> "no_such_tool")
         )
       )
     )
@@ -90,44 +97,46 @@ class WorkspaceToolSchemaSuite extends munit.FunSuite:
     assertEquals(res("results").arr.toList.map(_("ok").bool), List(true, false))
 
   private def errorText(name: String, args: Json): String =
-    val req = J.obj(
+    val req = TestJson.obj(
       "jsonrpc" -> "2.0",
       "id" -> 1,
       "method" -> "tools/call",
-      "params" -> J.obj("name" -> name, "arguments" -> args)
+      "params" -> TestJson.obj("name" -> name, "arguments" -> args)
     )
     val r = Mcp.handle(req, tools).getOrElse(fail("no response"))
-    assert(r.obj.get("error").isEmpty, s"$name: ${J.write(r)}")
-    assertEquals(r("result")("isError").bool, true, s"$name: ${J.write(r)}")
+    assert(r.obj.get("error").isEmpty, s"$name: ${TestJson.write(r)}")
+    assertEquals(r("result")("isError").bool, true, s"$name: ${TestJson.write(r)}")
     r("result")("content")(0)("text").str
 
   test("workspace: a bad argument is an isError result, never a protocol error"):
     val missing = "/no/such/scalasemantic/dir"
     val aFile = root.toAbsolutePath.normalize.resolve("build.mill").toString
     assertEquals(
-      errorText("set_workspace_root", J.obj("path" -> "  ")),
+      errorText("set_workspace_root", TestJson.obj("path" -> "  ")),
       "error: path parameter cannot be empty"
     )
     assertEquals(
-      errorText("set_workspace_root", J.obj("path" -> missing)),
+      errorText("set_workspace_root", TestJson.obj("path" -> missing)),
       s"error: Path does not exist: $missing"
     )
     assertEquals(
-      errorText("set_workspace_root", J.obj("path" -> aFile)),
+      errorText("set_workspace_root", TestJson.obj("path" -> aFile)),
       s"error: Path is not a directory: $aFile"
     )
     assertEquals(
-      errorText("refresh_workspace", J.obj("path" -> missing)),
+      errorText("refresh_workspace", TestJson.obj("path" -> missing)),
       s"error: Path does not exist: $missing"
     )
-    assert(errorText("output_schema", J.obj("tool" -> "nope")).contains("nope"))
-    assert(errorText("set_workspace_root", J.obj()).startsWith("error: set_workspace_root: "))
-    val tooMany = J.arrOf(List.fill(21)(J.obj("tool" -> "get_workspace_root")))
+    assert(errorText("output_schema", TestJson.obj("tool" -> "nope")).contains("nope"))
+    assert(
+      errorText("set_workspace_root", TestJson.obj()).startsWith("error: set_workspace_root: ")
+    )
+    val tooMany = TestJson.arrOf(List.fill(21)(TestJson.obj("tool" -> "get_workspace_root")))
     assertEquals(
-      errorText("batch", J.obj("calls" -> tooMany)),
+      errorText("batch", TestJson.obj("calls" -> tooMany)),
       "error: at most 20 calls per batch (got 21)"
     )
-    val notArray = errorText("batch", J.obj("calls" -> "x"))
+    val notArray = errorText("batch", TestJson.obj("calls" -> "x"))
     assert(notArray.startsWith("error: ") && notArray.contains("calls"), notArray)
 
   test("the workspace and meta tools sit outside McpTools.all"):

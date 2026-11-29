@@ -4,10 +4,14 @@ import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.analysis.PcBackendPool
 import com.github.mercurievv.scalasemantic.analysis.PcModule
 import com.github.mercurievv.scalasemantic.analysis.ProjectIndex
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.protocol.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import com.github.mercurievv.scalasemantic.wire.api.*
+import io.circe.Decoder
 import io.circe.Json
+import io.circe.JsonObject
+import io.circe.parser
+import io.circe.syntax.*
 
 import java.nio.file.Files
 import java.nio.file.Path
@@ -134,7 +138,7 @@ object Mcp:
     val passthrough = Set("set_workspace_root", "get_workspace_root")
     buildState(scratch, None, _ => ()).tools.map { tool =>
       if passthrough.contains(tool.name) then tool
-      else tool.copy(run = _ => textBlock(message))
+      else tool.copy(run = _ => ContentBlock.text(message).asJson)
     }
 
   val ProtocolVersion = "2025-06-18"
@@ -255,8 +259,23 @@ object Mcp:
       onToolCall: (String, Json) => Unit = (_, _) => (),
       structured: Boolean = OutputSchemaResources.structuredDefault
   ): Option[Json] =
-    val method = req.obj.get("method").map(_.str).getOrElse("")
-    val idOpt = req.obj.get("id")
+    req.as[RpcRequest] match
+      case Left(failure) =>
+        requestId(req).map(id =>
+          err(id, RpcError.InvalidRequest, s"Invalid request: ${failure.getMessage}")
+        )
+      case Right(request) => respond(request, tools, onToolCall, structured)
+
+  private def respond(
+      req: RpcRequest,
+      tools: List[Tool],
+      onToolCall: (String, Json) => Unit,
+      structured: Boolean
+  ): Option[Json] =
+    val method = req.method
+    val idOpt = req.id.filterNot(_.isNull)
+    val params = req.params.getOrElse(JsonObject.empty)
+    def param(key: String): Option[String] = params(key).flatMap(_.asString)
     // Every answering request re-checks the index against disk first: a stale answer is
     // indistinguishable from a correct one, so the check cannot be left to the caller (#290).
     if method == "tools/call" || method == "tools/list" then ensureFresh()
@@ -264,45 +283,40 @@ object Mcp:
 
     method match
       case "initialize" =>
-        val pv = req.obj
-          .get("params")
-          .flatMap(_.obj.get("protocolVersion"))
-          .map(_.str)
-          .getOrElse(ProtocolVersion)
+        val pv = param("protocolVersion").getOrElse(ProtocolVersion)
         idOpt.map(id =>
           ok(
             id,
-            obj(
-              "protocolVersion" -> J.str(pv),
-              "capabilities" -> obj("tools" -> J.obj(), "resources" -> J.obj()),
-              "serverInfo" -> obj(
-                "name" -> J.str(ServerName),
-                "version" -> J.str(ServerVersion)
+            Json.obj(
+              "protocolVersion" -> pv.asJson,
+              "capabilities" -> Json.obj("tools" -> Json.obj(), "resources" -> Json.obj()),
+              "serverInfo" -> Json.obj(
+                "name" -> ServerName.asJson,
+                "version" -> ServerVersion.asJson
               ),
-              "instructions" -> J.str(Instructions)
+              "instructions" -> Instructions.asJson
             )
           )
         )
 
       case "tools/list" =>
         val list = currentTools.map(t =>
-          obj(
-            (Seq[(String, Json)](
-              "name" -> J.str(t.name),
-              "description" -> J.str(t.description),
+          Json.fromFields(
+            List(
+              "name" -> t.name.asJson,
+              "description" -> t.description.asJson,
               "inputSchema" -> t.inputSchema
-            ) ++ t.outputSchema.filter(_ => structured).map("outputSchema" -> _))*
+            ) ++ t.outputSchema.filter(_ => structured).map("outputSchema" -> _)
           )
         )
-        idOpt.map(id => ok(id, obj("tools" -> J.arrOf(list))))
+        idOpt.map(id => ok(id, Json.obj("tools" -> Json.fromValues(list))))
 
       case "tools/call" =>
         idOpt.map { id =>
-          val params = req.obj.getOrElse("params", J.obj())
-          val name = params.obj.get("name").map(_.str).getOrElse("")
-          val args = params.obj.getOrElse("arguments", J.obj())
+          val name = param("name").getOrElse("")
+          val args = params("arguments").getOrElse(Json.obj())
           currentTools.find(_.name == name) match
-            case None       => err(id, -32602, s"Unknown tool: $name")
+            case None       => err(id, RpcError.InvalidParams, s"Unknown tool: $name")
             case Some(tool) =>
               onToolCall(name, args)
               runToolGuarded(id, name, tool, args, structured)
@@ -312,13 +326,12 @@ object Mcp:
       case "resources/templates/list" => idOpt.map(id => ok(id, OutputSchemaResources.templates))
       case "resources/read"           =>
         idOpt.map: id =>
-          val uri = req.obj.get("params").flatMap(_.obj.get("uri")).map(_.str).getOrElse("")
           OutputSchemaResources
-            .read(uri, currentTools)
-            .fold(msg => err(id, -32002, msg), result => ok(id, result))
-      case "ping"                              => idOpt.map(id => ok(id, J.obj()))
+            .read(param("uri").getOrElse(""), currentTools)
+            .fold(msg => err(id, RpcError.ResourceNotFound, msg), result => ok(id, result))
+      case "ping"                              => idOpt.map(id => ok(id, Json.obj()))
       case m if m.startsWith("notifications/") => None
-      case _ => idOpt.map(id => err(id, -32601, s"Method not found: $method"))
+      case _ => idOpt.map(id => err(id, RpcError.MethodNotFound, s"Method not found: $method"))
 
   /** Map a stream of newline-delimited request lines to response lines: blanks and unparseable
     * lines are skipped, notifications produce no output. `onToolCall` is forwarded to [[handle]]
@@ -335,26 +348,30 @@ object Mcp:
         // Guarded twice over: `handle` already converts a failing tool into an isError response,
         // and this catches anything thrown outside it (parsing, dispatch, serialization) so one bad
         // line ends a request rather than the iterator — and with it the whole stdio loop (#292).
-        val parsed = scala.util.Try(J.read(line)).toOption
+        val parsed = parser.parse(line).toOption
         guarded("request", log.get())(parsed.flatMap(handle(_, tools, onToolCall))) match
           case Right(response) => response
           // A request that carried an `id` MUST be answered. Dropping it leaves the client blocked
           // on a reply that will never come, which it reports as a dead or closed transport — the
           // very symptom this guard exists to remove (#292). Only a notification or an unparseable
           // line, neither of which has an id to answer, may legitimately produce nothing.
-          case Left(t) => parsed.flatMap(requestId).map(id => err(id, -32603, internalError(t)))
+          case Left(t) =>
+            parsed.flatMap(requestId).map(id => err(id, RpcError.InternalError, internalError(t)))
       }
       .flatMap(response =>
         // Serializing the envelope can itself fail (an OutOfMemoryError on a very large payload),
         // and an unwritten response is again an unanswered request, so fall back to an envelope
         // small enough that writing it cannot plausibly fail.
-        guarded("response", log.get())(J.write(response)).toOption
-          .orElse(requestId(response).map(id => J.write(err(id, -32603, "response too large"))))
+        guarded("response", log.get())(response.noSpaces).toOption
+          .orElse(
+            requestId(response)
+              .map(id => err(id, RpcError.InternalError, "response too large").noSpaces)
+          )
       )
 
   /** The `id` of a request or response, when it has one that can be echoed back. */
   private[mcp] def requestId(value: Json): Option[Json] =
-    scala.util.Try(value.obj.get("id")).toOption.flatten.filterNot(_.isNull)
+    value.asObject.flatMap(_("id")).filterNot(_.isNull)
 
   private def internalError(t: Throwable): String =
     s"internal error: ${t.getClass.getName}: ${Option(t.getMessage).getOrElse("")}"
@@ -388,11 +405,9 @@ object Mcp:
     toolResult(tool, ResultShaping.shape(spec, tool.run(args)), structured && spec.isNoop)
 
   private def toolResult(tool: Tool, result: Json, structured: Boolean): Json =
-    val content = J.arr(textBlock(J.write(result)))
-    (tool.outputSchema, result) match
-      case (Some(_), o: Json) if structured =>
-        obj("content" -> content, "structuredContent" -> o)
-      case _ => obj("content" -> content)
+    ToolCallResult
+      .text(result.noSpaces, Option.when(structured && tool.outputSchema.isDefined)(result))
+      .asJson
 
   private def runToolGuarded(
       id: Json,
@@ -407,13 +422,7 @@ object Mcp:
       case Right(res) => res
       case Left(t)    =>
         val detail = Option(t.getMessage).getOrElse(t.getClass.getName)
-        ok(
-          id,
-          obj(
-            "content" -> J.arr(textBlock(s"error: $detail")),
-            "isError" -> J.bool(true)
-          )
-        )
+        ok(id, ToolCallResult.error(detail).asJson)
 
   /** Open the append-mode log sink for a run. Resolves the file from `SCALASEMANTIC_LOG_FILE`, else
     * `<root>/scalasemantic-mcp.log`. Returns a `log(line)` function that prepends an ISO-8601
@@ -439,7 +448,7 @@ object Mcp:
     * (long arguments are truncated).
     */
   def logToolCall(log: String => Unit)(name: String, args: Json): Unit =
-    val argStr = J.write(args)
+    val argStr = args.noSpaces
     val shown = if argStr.length > 300 then argStr.take(300) + "…" else argStr
     log(s"call $name $shown")
 
@@ -847,14 +856,7 @@ object Mcp:
   private def moduleMetadataDirs(path: Path, rootPath: Path): Vector[Path] =
     scala.util
       .Try {
-        val json = J.read(Files.readString(path))
-        json("modules").arr.toVector.flatMap { module =>
-          val obj = module.obj
-          Vector(
-            obj.get("path_from_root").orElse(obj.get("pathFromRoot")).map(_.str),
-            obj.get("path_to_out_dir").orElse(obj.get("pathToOutDir")).map(_.str)
-          ).flatten.map(resolvePath(_, rootPath))
-        }
+        readModules[ModuleDirs](path).flatMap(_.dirs.map(resolvePath(_, rootPath)))
       }
       .getOrElse(Vector.empty)
 
@@ -890,21 +892,16 @@ object Mcp:
     scala.util.Try {
       val files = paths.flatMap(metadataFilesFor).distinct
       val modules = files.distinct.filter(Files.exists(_)).flatMap { f =>
-        val json = J.read(Files.readString(f))
-        json("modules").arr.toVector.flatMap { module =>
-          val classpath = module("classpath").arr.toVector
-            .map(entry => resolvePath(entry.str, rootPath))
-            .distinct
+        readModules[ClasspathModuleJson](f).flatMap { module =>
+          val classpath = module.classpath.map(resolvePath(_, rootPath)).distinct
           if classpath.isEmpty then None
           else
-            val id = module.obj.get("id").map(_.str).getOrElse("")
-            val baseDir = module.obj.get("baseDir").map(_.str).getOrElse(".")
             Some(
               ResolvedClasspathModule(
-                id = id,
-                baseDir = resolvePath(baseDir, rootPath),
-                scalaVersion = module.obj.get("scalaVersion").map(_.str),
-                configuration = module.obj.get("configuration").map(_.str),
+                id = module.id.getOrElse(""),
+                baseDir = resolvePath(module.baseDir.getOrElse("."), rootPath),
+                scalaVersion = module.scalaVersion,
+                configuration = module.configuration,
                 classpath = classpath
               )
             )
@@ -935,22 +932,44 @@ object Mcp:
         case _                                          => Paths.get(uri)
     if raw.isAbsolute then raw.normalize().nn else rootPath.resolve(raw).normalize().nn
 
+  // --- build metadata (`.scala-semantic/*.json`) -----------------------------
+
+  /** The `modules` array of a build-metadata file. A malformed file fails the read (callers fall
+    * back to no metadata).
+    */
+  private def readModules[A: Decoder](file: Path): Vector[A] =
+    parser
+      .parse(Files.readString(file))
+      .flatMap(_.hcursor.get[Vector[A]]("modules"))
+      .fold(e => sys.error(s"$file: ${e.getMessage}"), identity)
+
+  /** A module's source and output directories in `modules-*.json` (snake or camel case keys). */
+  private final case class ModuleDirs(dirs: Vector[String])
+
+  private given Decoder[ModuleDirs] = Decoder.instance: c =>
+    def either(snake: String, camel: String): Decoder.Result[Option[String]] =
+      c.get[Option[String]](snake)
+        .flatMap(_.fold(c.get[Option[String]](camel))(s => Right(Some(s))))
+    for
+      sources <- either("path_from_root", "pathFromRoot")
+      out <- either("path_to_out_dir", "pathToOutDir")
+    yield ModuleDirs(Vector(sources, out).flatten)
+
+  /** One module of a `classpath-*.json` file. */
+  private final case class ClasspathModuleJson(
+      id: Option[String],
+      baseDir: Option[String],
+      scalaVersion: Option[String],
+      configuration: Option[String],
+      classpath: Vector[String]
+  ) derives Decoder
+
   // --- JSON-RPC envelope helpers --------------------------------------------
 
-  private def ok(id: Json, result: Json): Json =
-    obj("jsonrpc" -> J.str("2.0"), "id" -> id, "result" -> result)
+  private def ok(id: Json, result: Json): Json = RpcResponse.ok(id, result).asJson
 
   private def err(id: Json, code: Int, message: String): Json =
-    obj(
-      "jsonrpc" -> J.str("2.0"),
-      "id" -> id,
-      "error" -> obj("code" -> J.num(code), "message" -> J.str(message))
-    )
-
-  private def textBlock(text: String): Json =
-    obj("type" -> J.str("text"), "text" -> J.str(text))
-
-  private def obj(fields: (String, Json)*): Json = J.objOf(fields)
+    RpcResponse.failure(id, code, message).asJson
 
   private[mcp] def setWorkspaceRootTool(
       log: String => Unit

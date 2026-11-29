@@ -3,7 +3,7 @@ package com.github.mercurievv.scalasemantic.mcp
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.analysis.source.Digests
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
 import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 
@@ -40,7 +40,7 @@ class AnnotatedSourcePcFallbackSuite extends munit.FunSuite:
       val res = tools
         .find(_.name == "annotated_source")
         .getOrElse(fail("no annotated_source"))
-        .run(J.obj("uri" -> Uri))
+        .run(TestJson.obj("uri" -> Uri))
 
       assertEquals(res.obj.contains("found"), false, res.noSpaces)
       assertEquals(res("pcFallback").bool, true)
@@ -61,5 +61,5 @@ class AnnotatedSourcePcFallbackSuite extends munit.FunSuite:
     val res = tools
       .find(_.name == "annotated_source")
       .getOrElse(fail("no annotated_source"))
-      .run(J.obj("uri" -> uri))
+      .run(TestJson.obj("uri" -> uri))
     assertEquals(res.obj.contains("pcFallback"), false, res.noSpaces)

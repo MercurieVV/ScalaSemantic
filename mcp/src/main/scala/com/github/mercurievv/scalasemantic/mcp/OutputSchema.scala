@@ -1,6 +1,5 @@
 package com.github.mercurievv.scalasemantic.mcp
 
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import io.circe.Json
 import io.circe.JsonObject
 import sttp.tapir.Schema
@@ -34,10 +33,10 @@ object OutputSchema:
   def of[A](using s: Schema[A]): Json = withDefs(s, withHints(emit(s, recursive(s))))
 
   private def described(tpe: String, desc: String): Json =
-    J.obj("type" -> tpe, "description" -> desc)
+    Json.obj("type" -> Json.fromString(tpe), "description" -> Json.fromString(desc))
 
   private def withHints(schema: Json): Json = schema.asObject match
-    case Some(o) if o("type").contains(J.str("object")) =>
+    case Some(o) if o("type").contains(Json.fromString("object")) =>
       val props = o("properties").flatMap(_.asObject).getOrElse(JsonObject.empty)
       val merged =
         WrapperHints.foldLeft(props)((p, kv) =>
@@ -46,7 +45,7 @@ object OutputSchema:
       Json.fromJsonObject(o.add("properties", Json.fromJsonObject(merged)))
     case Some(o) if o.contains("oneOf") =>
       // Documented once beside the alternatives (JSON Schema allows undeclared keys), not per branch.
-      Json.fromJsonObject(o.add("properties", J.objOf(WrapperHints)))
+      Json.fromJsonObject(o.add("properties", Json.fromFields(WrapperHints)))
     case _ => schema
 
   // ---- recursion ---------------------------------------------------------------------------
@@ -72,7 +71,7 @@ object OutputSchema:
 
   private def refName(n: SName): String = n.fullName.split('.').last.filter(_.isLetterOrDigit)
 
-  private def ref(n: SName): Json = J.obj("$ref" -> s"#/$$defs/${refName(n)}")
+  private def ref(n: SName): Json = Json.obj("$ref" -> Json.fromString(s"#/$$defs/${refName(n)}"))
 
   private def withDefs(root: Schema[?], schema: Json): Json =
     val rec = recursive(root)
@@ -82,7 +81,7 @@ object OutputSchema:
         .flatMap(s => s.name.filter(rec.contains).filter(_ => !isRef(s)).map(_ -> s))
         .distinctBy(_._1)
         .map((n, s) => refName(n) -> emit(s, rec, asDefinition = true))
-      schema.asObject.fold(schema)(o => Json.fromJsonObject(o.add("$defs", J.objOf(defs))))
+      schema.asObject.fold(schema)(o => Json.fromJsonObject(o.add("$defs", Json.fromFields(defs))))
 
   private def isRef(s: Schema[?]): Boolean = s.schemaType match
     case _: SchemaType.SRef[?] => true
@@ -100,38 +99,41 @@ object OutputSchema:
     s.schemaType match
       case SchemaType.SRef(name)                             => ref(name)
       case _ if !asDefinition && s.name.exists(rec.contains) =>
-        s.name.fold(J.obj(): Json)(ref)
+        s.name.fold(Json.obj())(ref)
       case _ =>
         val base = s.schemaType match
           case SchemaType.SProduct(fields) =>
-            val props = J.objOf(fields.map(f => f.name.name -> emit(f.schema, rec)))
+            val props = Json.fromFields(fields.map(f => f.name.name -> emit(f.schema, rec)))
             val req = fields
               .filterNot(f => isOption(f.schema))
-              .map(f => J.str(f.name.name): Json)
-            val o = J.obj("type" -> "object", "properties" -> props)
-            if req.nonEmpty then o.withFields(List("required" -> J.arrOf(req))) else o
+              .map(f => Json.fromString(f.name.name))
+            val o = typed("object", "properties" -> props)
+            if req.nonEmpty then o.mapObject(_.add("required", Json.fromValues(req))) else o
           case SchemaType.SArray(el) =>
             // `{}` (any value) is what JSON Schema assumes for absent `items`: leave it out.
             val items = emit(el, rec)
-            if items == J.obj() then J.obj("type" -> "array")
-            else J.obj("type" -> "array", "items" -> items)
+            if items == Json.obj() then typed("array")
+            else typed("array", "items" -> items)
           case SchemaType.SOption(el) => emit(el, rec)
           // tapir's `Schema.any`: a union of no alternatives stands for any JSON value.
-          case SchemaType.SCoproduct(Nil, _)  => J.obj()
+          case SchemaType.SCoproduct(Nil, _)  => Json.obj()
           case SchemaType.SCoproduct(subs, _) =>
-            J.obj("oneOf" -> J.arrOf(subs.map(emit(_, rec))))
-          case _: SchemaType.SString[?]         => J.obj("type" -> "string")
-          case _: SchemaType.SInteger[?]        => J.obj("type" -> "integer")
-          case _: SchemaType.SNumber[?]         => J.obj("type" -> "number")
-          case _: SchemaType.SBoolean[?]        => J.obj("type" -> "boolean")
+            Json.obj("oneOf" -> Json.fromValues(subs.map(emit(_, rec))))
+          case _: SchemaType.SString[?]         => typed("string")
+          case _: SchemaType.SInteger[?]        => typed("integer")
+          case _: SchemaType.SNumber[?]         => typed("number")
+          case _: SchemaType.SBoolean[?]        => typed("boolean")
           case o: SchemaType.SOpenProduct[?, ?] =>
-            J.obj("type" -> "object", "additionalProperties" -> emit(o.valueSchema, rec))
-          case _ => J.obj()
+            typed("object", "additionalProperties" -> emit(o.valueSchema, rec))
+          case _ => Json.obj()
         // An Option's own description may sit on the wrapper or on the inner schema; prefer the inner.
         val desc = unwrap(s).description.orElse(s.description)
         desc.fold(base): d =>
-          if base.obj.contains("description") then base
-          else base.withFields(List("description" -> J.str(d)))
+          if base.asObject.exists(_.contains("description")) then base
+          else base.mapObject(_.add("description", Json.fromString(d)))
+
+  private def typed(tpe: String, more: (String, Json)*): Json =
+    Json.fromFields(("type" -> Json.fromString(tpe)) +: more)
 
   private def isOption(s: Schema[?]): Boolean = s.schemaType match
     case _: SchemaType.SOption[?, ?] => true

@@ -2,7 +2,7 @@ package com.github.mercurievv.scalasemantic.mcp
 
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs.given
@@ -32,13 +32,13 @@ class AnalysisToolSchemaSuite extends munit.FunSuite:
 
   private def tool(name: String): Tool = tools.find(_.name == name).getOrElse(fail(s"no $name"))
 
-  private def check(name: String, args: (String, J.V)*): Json =
+  private def check(name: String, args: (String, TestJson.V)*): Json =
     val schema = tool(name).outputSchema.getOrElse(fail(s"$name has no outputSchema"))
-    val res = tool(name).run(J.obj(args*))
-    assertEquals(SchemaConformance.violations(schema, res), Nil, J.write(res).take(300))
+    val res = tool(name).run(TestJson.obj(args*))
+    assertEquals(SchemaConformance.violations(schema, res), Nil, TestJson.write(res).take(300))
     res
 
-  private def file(fields: (String, J.V)*): Json = J.obj(fields*)
+  private def file(fields: (String, TestJson.V)*): Json = TestJson.obj(fields*)
 
   private def hasNull(v: Json): Boolean =
     v.fold(
@@ -85,9 +85,9 @@ class AnalysisToolSchemaSuite extends munit.FunSuite:
     assertEquals(check("value_flow")("found").bool, false)
 
   test("smart_code_duplications conforms, with and without source"):
-    val args = List("minSize" -> J.num(40), "pathFilter" -> J.str("*mcp/src/main*"))
+    val args = List("minSize" -> TestJson.num(40), "pathFilter" -> TestJson.str("*mcp/src/main*"))
     check("smart_code_duplications", args*)
-    check("smart_code_duplications", (args :+ ("showSource" -> J.bool(true)))*)
+    check("smart_code_duplications", (args :+ ("showSource" -> TestJson.bool(true)))*)
 
   test("source_ranges conforms: a slice, an unknown target and an empty range"):
     val res = check("source_ranges", "query" -> s"$Parts[1-5]")
@@ -99,7 +99,7 @@ class AnalysisToolSchemaSuite extends munit.FunSuite:
   test("literal_tokens conforms, including a file that is missing (error present, no nulls)"):
     val res = check(
       "literal_tokens",
-      "files" -> J.arr(file("uri" -> Parts), file("uri" -> "no/such/File.scala"))
+      "files" -> TestJson.arr(file("uri" -> Parts), file("uri" -> "no/such/File.scala"))
     )
     assert(res("files")(0)("literals").arr.nonEmpty)
     assert(!res("files")(0).obj.contains("error"), "error is absent on success, not null")
@@ -111,7 +111,7 @@ class AnalysisToolSchemaSuite extends munit.FunSuite:
       "object A:\n  def f(x: Int): Int =\n    require(x > 0)\n    x\n  .ensuring(_ > 0)\n"
     val res = check(
       "contract_clauses",
-      "files" -> J.arr(
+      "files" -> TestJson.arr(
         file("uri" -> "A.scala", "source" -> src),
         file("uri" -> Parts),
         file("uri" -> "no/such/File.scala")
@@ -123,9 +123,9 @@ class AnalysisToolSchemaSuite extends munit.FunSuite:
     val outcome = scala.util.Try(
       check(
         "resolve_references",
-        "files" -> J.arr(
-          file("uri" -> Parts, "ranges" -> J.arr(J.arr(8, 14))),
-          file("uri" -> "no/such/File.scala", "ranges" -> J.arr(J.arr(0, 1)))
+        "files" -> TestJson.arr(
+          file("uri" -> Parts, "ranges" -> TestJson.arr(TestJson.arr(8, 14))),
+          file("uri" -> "no/such/File.scala", "ranges" -> TestJson.arr(TestJson.arr(0, 1)))
         )
       )
     )
@@ -186,7 +186,11 @@ class AnalysisToolSchemaSuite extends munit.FunSuite:
     List("resolve_references" -> refs, "hole_context" -> hole, "literal_tokens" -> lits).foreach:
       (name, wire) =>
         val schema = tool(name).outputSchema.getOrElse(fail(s"$name has no schema"))
-        assertEquals(SchemaConformance.violations(schema, wire), Nil, J.write(wire).take(300))
+        assertEquals(
+          SchemaConformance.violations(schema, wire),
+          Nil,
+          TestJson.write(wire).take(300)
+        )
         assert(!hasNull(wire), name)
 
   test("schemas stay small"):
@@ -200,7 +204,7 @@ class AnalysisToolSchemaSuite extends munit.FunSuite:
       "resolve_references",
       "hole_context"
     ).foreach: n =>
-      val chars = J.write(tool(n).outputSchema.getOrElse(fail(n))).length
+      val chars = TestJson.write(tool(n).outputSchema.getOrElse(fail(n))).length
       println(s"$n outputSchema: $chars chars")
       assert(chars < 4000, s"$n schema is $chars chars")
 
@@ -224,17 +228,17 @@ class AnalysisToolSchemaSuite extends munit.FunSuite:
 
   test("the schemas of the PC-fallback answers declare the pcFallback fields"):
     List("type_at_position", "resolve_references", "hole_context").foreach: n =>
-      val s = J.write(tool(n).outputSchema.getOrElse(fail(n)))
+      val s = TestJson.write(tool(n).outputSchema.getOrElse(fail(n)))
       assert(s.contains("\"pcFallbackHint\""), s"$n: ${s.take(300)}")
 
   test("type_at_position: the PC-fallback marks come from PcFallback, after the hit's own fields"):
     val hit = PositionHit("a/B#", "B", "B")
     assertEquals(
-      J.write(TypedTool.encode(PcFallback.Plain(hit))),
+      TestJson.write(TypedTool.encode(PcFallback.Plain(hit))),
       """{"symbol":"a/B#","name":"B","type":"B"}"""
     )
     assertEquals(
-      J.write(TypedTool.encode(PcFallback.Marked(hit, "hint"))),
+      TestJson.write(TypedTool.encode(PcFallback.Marked(hit, "hint"))),
       """{"symbol":"a/B#","name":"B","type":"B","pcFallback":true,"pcFallbackHint":"hint"}"""
     )
 
@@ -244,28 +248,28 @@ class AnalysisToolSchemaSuite extends munit.FunSuite:
     assert(!FileReferencesAnswer.noPresentationCompiler("a.scala").checked)
 
   private def response(name: String, args: Json): Json =
-    val req = J.obj(
+    val req = TestJson.obj(
       "jsonrpc" -> "2.0",
       "id" -> 1,
       "method" -> "tools/call",
-      "params" -> J.obj("name" -> name, "arguments" -> args)
+      "params" -> TestJson.obj("name" -> name, "arguments" -> args)
     )
     Mcp.handle(req, tools).getOrElse(fail("no response"))
 
   test("analysis tools: bad arguments are isError results, never protocol errors"):
     List(
-      "type_at_position" -> J.obj("uri" -> "", "line" -> 0, "character" -> 0),
-      "resolve_references" -> J.obj("files" -> J.arr()),
-      "literal_tokens" -> J.obj("files" -> J.arr()),
-      "contract_clauses" -> J.obj("files" -> J.arr()),
-      "hole_context" -> J.obj("uri" -> "", "line" -> 0, "character" -> 0),
-      "structure" -> J.obj("limit" -> 0),
-      "value_flow" -> J.obj("symbol" -> Parts, "maxDepth" -> 0),
-      "smart_code_duplications" -> J.obj("minSize" -> 0),
-      "search_text" -> J.obj("query" -> "(", "regex" -> true)
+      "type_at_position" -> TestJson.obj("uri" -> "", "line" -> 0, "character" -> 0),
+      "resolve_references" -> TestJson.obj("files" -> TestJson.arr()),
+      "literal_tokens" -> TestJson.obj("files" -> TestJson.arr()),
+      "contract_clauses" -> TestJson.obj("files" -> TestJson.arr()),
+      "hole_context" -> TestJson.obj("uri" -> "", "line" -> 0, "character" -> 0),
+      "structure" -> TestJson.obj("limit" -> 0),
+      "value_flow" -> TestJson.obj("symbol" -> Parts, "maxDepth" -> 0),
+      "smart_code_duplications" -> TestJson.obj("minSize" -> 0),
+      "search_text" -> TestJson.obj("query" -> "(", "regex" -> true)
     ).foreach { (name, args) =>
       val r = response(name, args)
-      assert(r.obj.get("error").isEmpty, s"$name: ${J.write(r)}")
+      assert(r.obj.get("error").isEmpty, s"$name: ${TestJson.write(r)}")
       assertEquals(r("result")("isError").bool, true, name)
       assert(r("result")("content")(0)("text").str.startsWith("error: "), name)
     }
@@ -274,18 +278,18 @@ class AnalysisToolSchemaSuite extends munit.FunSuite:
     def text(name: String, args: Json): String =
       response(name, args)("result")("content")(0)("text").str
     assertEquals(
-      text("resolve_references", J.obj("files" -> J.arr())),
+      text("resolve_references", TestJson.obj("files" -> TestJson.arr())),
       "error: resolve_references: `files` must hold at least one {uri, ranges} object"
     )
     assertEquals(
-      text("literal_tokens", J.obj("files" -> J.arr())),
+      text("literal_tokens", TestJson.obj("files" -> TestJson.arr())),
       "error: literal_tokens: `files` must hold at least one {uri} object"
     )
     assertEquals(
-      text("contract_clauses", J.obj("files" -> J.arr())),
+      text("contract_clauses", TestJson.obj("files" -> TestJson.arr())),
       "error: contract_clauses: `files` must hold at least one {uri} object"
     )
     assert(
-      text("search_text", J.obj("query" -> "(", "regex" -> true))
+      text("search_text", TestJson.obj("query" -> "(", "regex" -> true))
         .startsWith("error: invalid regex '(': ")
     )

@@ -3,7 +3,7 @@ package com.github.mercurievv.scalasemantic.mcp
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.analysis.source.Digests
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import io.circe.Json
 
@@ -32,7 +32,7 @@ class AnnotatedSourceStaleSuite extends munit.FunSuite:
     val res = tools
       .find(_.name == "annotated_source")
       .getOrElse(fail("no annotated_source"))
-      .run(J.obj("uri" -> Uri))
+      .run(TestJson.obj("uri" -> Uri))
     (root, res)
 
   test("a file matching the digest the index recorded is not stale"):

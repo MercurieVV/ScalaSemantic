@@ -2,7 +2,7 @@ package com.github.mercurievv.scalasemantic.mcp
 
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import com.github.mercurievv.scalasemantic.wire.api.*
 import io.circe.Json
@@ -22,11 +22,11 @@ class PlanToolSchemaSuite extends munit.FunSuite:
     SemSym.mainFile("ToolResultParts.scala")
   private val Sym = SemSym.typeOf[NotFoundResult]
 
-  private def check(name: String, args: (String, J.V)*): Json =
+  private def check(name: String, args: (String, TestJson.V)*): Json =
     val t = tools.find(_.name == name).getOrElse(fail(s"no $name"))
     val schema = t.outputSchema.getOrElse(fail(s"$name has no outputSchema"))
-    val res = t.run(J.obj(args*))
-    assertEquals(SchemaConformance.violations(schema, res), Nil, J.write(res).take(300))
+    val res = t.run(TestJson.obj(args*))
+    assertEquals(SchemaConformance.violations(schema, res), Nil, TestJson.write(res).take(300))
     res
 
   test("rename_plan conforms, also for a symbol with no occurrences"):
@@ -35,10 +35,10 @@ class PlanToolSchemaSuite extends munit.FunSuite:
     check("rename_plan", "symbol" -> "no/such/Symbol#", "newName" -> "Other")
 
   test("batch_rename_plan conforms: clean batch and one with overlapping edits"):
-    def req(s: String, n: String) = J.obj("symbol" -> s, "newName" -> n)
-    val clean = check("batch_rename_plan", "renames" -> J.arr(req(Sym, "A")))
+    def req(s: String, n: String) = TestJson.obj("symbol" -> s, "newName" -> n)
+    val clean = check("batch_rename_plan", "renames" -> TestJson.arr(req(Sym, "A")))
     assertEquals(clean("conflictCount").num.toInt, 0)
-    val clash = check("batch_rename_plan", "renames" -> J.arr(req(Sym, "A"), req(Sym, "B")))
+    val clash = check("batch_rename_plan", "renames" -> TestJson.arr(req(Sym, "A"), req(Sym, "B")))
     assert(clash("conflictCount").num > 0, "same symbol renamed twice must conflict")
 
   test("move_plan conforms, with and without references"):
@@ -75,32 +75,34 @@ class PlanToolSchemaSuite extends munit.FunSuite:
       assert(raw.find(_.name == n).flatMap(_.outputSchema).isDefined, s"$n has no derived schema")
 
   private def response(name: String, args: Json): Json =
-    val req = J.obj(
+    val req = TestJson.obj(
       "jsonrpc" -> "2.0",
       "id" -> 1,
       "method" -> "tools/call",
-      "params" -> J.obj("name" -> name, "arguments" -> args)
+      "params" -> TestJson.obj("name" -> name, "arguments" -> args)
     )
     Mcp.handle(req, tools).getOrElse(fail("no response"))
 
   private def errorText(name: String, args: Json): String =
     val r = response(name, args)
-    assert(r.obj.get("error").isEmpty, s"$name: ${J.write(r)}")
-    assertEquals(r("result")("isError").bool, true, s"$name: ${J.write(r)}")
+    assert(r.obj.get("error").isEmpty, s"$name: ${TestJson.write(r)}")
+    assertEquals(r("result")("isError").bool, true, s"$name: ${TestJson.write(r)}")
     r("result")("content")(0)("text").str
 
   private def rename(symbol: String, newName: String): Json =
-    J.obj("symbol" -> symbol, "newName" -> newName)
+    TestJson.obj("symbol" -> symbol, "newName" -> newName)
 
   test("plans: a bad symbol or argument is an isError result, never a protocol error"):
     List(
       "rename_plan" -> rename("", "Other"),
       "rename_plan" -> rename(Sym, "class"),
-      "batch_rename_plan" -> J.obj("renames" -> J.arr(rename("", "Other"))),
-      "batch_rename_plan" -> J.obj("renames" -> J.arr(rename(Sym, "A"), rename(Sym, "class"))),
-      "move_plan" -> J.obj("symbol" -> "", "newOwner" -> "com/github/mercurievv/other/"),
-      "move_plan" -> J.obj("symbol" -> Sym, "newOwner" -> "not.a.package"),
-      "extract_method_plan" -> J.obj(
+      "batch_rename_plan" -> TestJson.obj("renames" -> TestJson.arr(rename("", "Other"))),
+      "batch_rename_plan" -> TestJson.obj(
+        "renames" -> TestJson.arr(rename(Sym, "A"), rename(Sym, "class"))
+      ),
+      "move_plan" -> TestJson.obj("symbol" -> "", "newOwner" -> "com/github/mercurievv/other/"),
+      "move_plan" -> TestJson.obj("symbol" -> Sym, "newOwner" -> "not.a.package"),
+      "extract_method_plan" -> TestJson.obj(
         "uri" -> Parts,
         "startLine" -> 5,
         "startCharacter" -> 0,
@@ -115,18 +117,18 @@ class PlanToolSchemaSuite extends munit.FunSuite:
     assertEquals(
       errorText(
         "batch_rename_plan",
-        J.obj("renames" -> J.arr(rename(Sym, "A"), rename(Sym, "class")))
+        TestJson.obj("renames" -> TestJson.arr(rename(Sym, "A"), rename(Sym, "class")))
       ),
       errorText("rename_plan", rename(Sym, "class"))
     )
     assertEquals(
-      errorText("batch_rename_plan", J.obj("renames" -> J.arr(rename("", "Other")))),
+      errorText("batch_rename_plan", TestJson.obj("renames" -> TestJson.arr(rename("", "Other")))),
       errorText("rename_plan", rename("", "Other"))
     )
 
   test("plan schemas stay small"):
     PlanTools.foreach: n =>
       val chars =
-        J.write(tools.find(_.name == n).flatMap(_.outputSchema).getOrElse(fail(n))).length
+        TestJson.write(tools.find(_.name == n).flatMap(_.outputSchema).getOrElse(fail(n))).length
       println(s"$n outputSchema: $chars chars")
       assert(chars < 2500, s"$n schema is $chars chars")

@@ -2,13 +2,13 @@ package scalasemantic.docs
 
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.mcp.J
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
 import com.github.mercurievv.scalasemantic.mcp.McpTools
 import com.github.mercurievv.scalasemantic.mcp.Tool
+import com.github.mercurievv.scalasemantic.mcp.protocol.JsonText
 import com.github.mercurievv.scalasemantic.pc.PresentationCompilerBackend
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import io.circe.Json
+import io.circe.parser
 
 import java.nio.file.Files
 import java.nio.file.Path
@@ -51,21 +51,40 @@ object ToolRunner:
     */
   private val extractedSourceFields = Set("source")
 
+  /** Docs JSON (fence arguments, tool output) is trusted: a malformed one fails the doc build. */
+  private def parse(s: String): Json =
+    parser.parse(s).fold(e => sys.error(s"not JSON: ${e.getMessage}"), identity)
+
+  private def field(j: Json, key: String): Option[Json] = j.asObject.flatMap(_(key))
+
+  private def text(j: Json, key: String): Option[String] = field(j, key).flatMap(_.asString)
+
+  private def flag(j: Json, key: String): Boolean =
+    field(j, key).flatMap(_.asBoolean).contains(true)
+
+  private def children(j: Json): List[Json] =
+    field(j, "children").flatMap(_.asArray).map(_.toList).getOrElse(Nil)
+
+  /** A scalar as shown to a reader: a string bare, anything else as compact JSON. */
+  private def shown(v: Json): String = v.asString.getOrElse(v.noSpaces)
+
   def run(tool: String, args: String): String =
-    J.write(toolByName(baseTools, tool).run(J.read(args)), indent = 2)
+    JsonText.pretty(toolByName(baseTools, tool).run(parse(args)))
 
   def runStructure(args: String): String =
-    J.write(toolByName(structureTools, "structure").run(J.read(args)), indent = 2)
+    JsonText.pretty(toolByName(structureTools, "structure").run(parse(args)))
 
   /** Modified-buffer variant: passes the edited file text + its uri through the presentation
     * compiler, exactly as ToolCli's `--source` branch does.
     */
   def runWithSource(tool: String, args: String, uri: String, sourcePath: String): String =
     val sourceText = new String(Files.readAllBytes(Paths.get(sourcePath)))
-    val argsJson = J.read(args).withFields(List("source" -> J.str(sourceText), "uri" -> J.str(uri)))
+    val argsJson = parse(args).mapObject(
+      _.add("source", Json.fromString(sourceText)).add("uri", Json.fromString(uri))
+    )
     PresentationCompilerBackend.useCurrentJvm(workspace = Some(root)) { backend =>
       val tools = McpTools.all(Analyzer(AnalysisContext(index, Some(backend))), root)
-      J.write(toolByName(tools, tool).run(argsJson), indent = 2)
+      JsonText.pretty(toolByName(tools, tool).run(argsJson))
     }
 
   /** Reads a fixture file relative to the docs root — the same file a tool call's `uri`/`source`
@@ -96,15 +115,12 @@ object ToolRunner:
     * of the output so the reader sees what was asked before what was answered.
     */
   def requestMarkdown(tool: String, args: String): String =
-    val argLines = scala.util.Try(J.read(args)) match
-      case scala.util.Success(obj) if obj.objOpt.exists(_.nonEmpty) =>
-        obj.obj.toSeq
-          .map { case (k, v) =>
-            val value = v.strOpt.getOrElse(J.write(v))
-            s"- **`$k`**: `$value`"
-          }
+    val argLines = parser.parse(args).toOption.flatMap(_.asObject).filter(_.nonEmpty) match
+      case Some(obj) =>
+        obj.toList
+          .map((k, v) => s"- **`$k`**: `${shown(v)}`")
           .mkString("\n")
-      case _ => "*(no parameters)*"
+      case None => "*(no parameters)*"
     s"""**Request:** `$tool`
        |
        |**Arguments:**
@@ -119,13 +135,10 @@ object ToolRunner:
 
   /** One-line note of just the arg(s) that make THIS tab differ from the common request. */
   def variantLine(label: String, changedArgs: String): String =
-    val changed = J.read(changedArgs).asObject match
+    val changed = parse(changedArgs).asObject match
       case Some(obj) =>
         obj.toList
-          .map { case (k, v) =>
-            val value = v.strOpt.getOrElse(J.write(v))
-            s"`$k` = `$value`"
-          }
+          .map((k, v) => s"`$k` = `${shown(v)}`")
           .mkString(", ")
       case None => "(defaults)"
     s"**$label** — $changed"
@@ -134,7 +147,7 @@ object ToolRunner:
     * caller can place it inside a custom layout (e.g. a diff panel).
     */
   def extractField(raw: String, field: String): String =
-    J.read(raw).obj(field).str
+    text(parse(raw), field).getOrElse(sys.error(s"no string field '$field' in: ${raw.take(80)}"))
 
   /** A `<EnrichedCode>` MDX element wrapping a tool result's `source` field — the intra-line
     * insert-tinting component (see `website/src/components/EnrichedCode.js`), which highlights only
@@ -149,10 +162,10 @@ object ToolRunner:
     s"<EnrichedCode base64=\"$encoded\" />"
 
   def syntaxComponent(code: String, language: String = "scala"): String =
-    s"<SyntaxCode language=\"$language\" code={${J.write(J.str(code))}} />"
+    s"<SyntaxCode language=\"$language\" code={${Json.fromString(code).noSpaces}} />"
 
   def semanticSymbolComponent(symbol: String): String =
-    s"<SemanticSymbol value={${J.write(J.str(symbol))}} />"
+    s"<SemanticSymbol value={${Json.fromString(symbol).noSpaces}} />"
 
   def semanticJsonComponent(json: String): String =
     val encoded =
@@ -217,25 +230,25 @@ object ToolRunner:
     outlineTreeComponent(raw)
 
   def callHierarchyMermaid(raw: String): String =
-    val root = J.read(raw)
+    val root = parse(raw)
     def esc(s: String): String =
       s.replace("\"", "&quot;")
     def shortLocation(at: String): String =
       at.split('/').lastOption.getOrElse(at)
     def label(node: Json): String =
-      val name = node.obj.get("name").map(_.str).getOrElse("?")
-      val at = node.obj.get("at").map(v => s"\\n${shortLocation(v.str)}").getOrElse("")
+      val name = text(node, "name").getOrElse("?")
+      val at = text(node, "at").map(v => s"\\n${shortLocation(v)}").getOrElse("")
       esc(s"$name$at")
     def walk(parentId: Option[String], node: Json, next: Int): (List[String], Int) =
       val id = s"n$next"
       val own =
         List(s"""  $id["${label(node)}"]""") ++ parentId.map(p => s"  $p --> $id").toList
-      val children = node.obj.get("children").map(_.arr.toList).getOrElse(Nil)
-      children.foldLeft((own, next + 1)) { case ((lines, counter), child) =>
+      children(node).foldLeft((own, next + 1)) { case ((lines, counter), child) =>
         val (childLines, childNext) = walk(Some(id), child, counter)
         (lines ++ childLines, childNext)
       }
-    val hierarchy = root.obj("hierarchy")
+    val hierarchy =
+      field(root, "hierarchy").getOrElse(sys.error("no 'hierarchy' in call_hierarchy output"))
     val (lines, _) = walk(None, hierarchy, 0)
     mermaidComponent("call-hierarchy", s"graph TD\n${lines.mkString("\n")}")
 
@@ -244,8 +257,7 @@ object ToolRunner:
     * glance.
     */
   def implicitTreeMermaid(raw: String): String =
-    val root = J.read(raw)
-    root.obj.get("resolved") match
+    field(parse(raw), "resolved") match
       case None => mermaidComponent("implicit", "graph TD\n  n0[\"No concrete resolution\"]")
       case Some(resolved) =>
         def esc(s: String): String =
@@ -260,19 +272,18 @@ object ToolRunner:
             .lastOption
             .getOrElse(symbol)
         def label(node: Json): String =
-          val targetType = node.obj.get("type").map(_.str).getOrElse("?")
-          val chosen = node.obj.get("chosen").map(v => shortSymbol(v.str))
+          val targetType = text(node, "type").getOrElse("?")
+          val chosen = text(node, "chosen").map(shortSymbol)
           val suffix =
-            if node.obj.get("cycle").exists(_.bool) then "\\ncycle"
-            else if node.obj.get("ambiguous").exists(_.bool) then "\\nambiguous"
+            if flag(node, "cycle") then "\\ncycle"
+            else if flag(node, "ambiguous") then "\\nambiguous"
             else chosen.fold("\\nno match")(c => s"\\n$c")
           esc(s"$targetType$suffix")
         def walk(parentId: Option[String], node: Json, next: Int): (List[String], Int) =
           val id = s"n$next"
           val own =
             List(s"""  $id["${label(node)}"]""") ++ parentId.map(p => s"  $p --> $id").toList
-          val children = node.obj.get("children").map(_.arr.toList).getOrElse(Nil)
-          children.foldLeft((own, next + 1)) { case ((lines, counter), child) =>
+          children(node).foldLeft((own, next + 1)) { case ((lines, counter), child) =>
             val (childLines, childNext) = walk(Some(id), child, counter)
             (lines ++ childLines, childNext)
           }
@@ -283,8 +294,8 @@ object ToolRunner:
     * an extracted code block via [[extractField]]) so nothing is printed twice.
     */
   def detailsMarkdown(input: String, output: String): String =
-    val inputJson = J.write(J.read(input), indent = 2)
-    val outputJson = J.write(J.read(output), indent = 2)
+    val inputJson = JsonText.pretty(parse(input))
+    val outputJson = JsonText.pretty(parse(output))
 
     s"""<details>
        |<summary>Raw JSON</summary>
@@ -298,9 +309,10 @@ object ToolRunner:
        |</details>""".stripMargin
 
   private def resultMarkdown(args: String, raw: String): String =
-    val parsed = J.read(raw)
-    val extractedFields = parsed.obj.toSeq.flatMap: (k, v) =>
-      v.asString.filter(s => s.contains("\n") && extractedSourceFields.contains(k)).map(k -> _)
+    val extractedFields = parse(raw).asObject.toList
+      .flatMap(_.toList)
+      .flatMap: (k, v) =>
+        v.asString.filter(s => s.contains("\n") && extractedSourceFields.contains(k)).map(k -> _)
     if extractedFields.isEmpty then semanticJsonComponent(raw)
     else
       val codeBlocks = extractedFields

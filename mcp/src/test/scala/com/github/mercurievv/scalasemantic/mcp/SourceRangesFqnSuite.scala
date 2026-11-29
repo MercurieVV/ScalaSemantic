@@ -2,7 +2,7 @@ package com.github.mercurievv.scalasemantic.mcp
 
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import io.circe.Json
 
@@ -28,7 +28,9 @@ class SourceRangesFqnSuite extends munit.FunSuite:
 
   test("resolves a dotted FQN target to its defining file and renders the requested range"):
     val res = call(
-      J.obj("query" -> "com.github.mercurievv.scalasemantic.analysis.source.RangeSelector[1-1]")
+      TestJson.obj(
+        "query" -> "com.github.mercurievv.scalasemantic.analysis.source.RangeSelector[1-1]"
+      )
     )
     val entry = res("results").arr.head
     assertEquals(entry("found").bool, true)
@@ -36,23 +38,23 @@ class SourceRangesFqnSuite extends munit.FunSuite:
     assert(entry("source").str.contains("package com.github.mercurievv.scalasemantic.analysis"))
 
   test("resolves a literal file-path target and renders the requested range"):
-    val res = call(J.obj("query" -> s"$RangeSelectorUri[1-1]"))
+    val res = call(TestJson.obj("query" -> s"$RangeSelectorUri[1-1]"))
     val entry = res("results").arr.head
     assertEquals(entry("found").bool, true)
     assertEquals(entry("requestedRange").str, "1-1")
     assert(entry("source").str.contains("package com.github.mercurievv.scalasemantic.analysis"))
 
   test("defaults to detail=full when the caller does not pass a detail arg"):
-    val res = call(J.obj("query" -> s"$RangeSelectorUri[1-1]"))
+    val res = call(TestJson.obj("query" -> s"$RangeSelectorUri[1-1]"))
     assert(res("results").arr.head("legend").str.nonEmpty)
 
   test("caller-supplied detail overrides the default without error"):
-    val res = call(J.obj("query" -> s"$RangeSelectorUri[1-1]", "detail" -> "terse"))
+    val res = call(TestJson.obj("query" -> s"$RangeSelectorUri[1-1]", "detail" -> "terse"))
     assertEquals(res("results").arr.head("found").bool, true)
 
   test("renders multiple ranges of one target and multiple targets in one call"):
     val res = call(
-      J.obj("query" -> s"$RangeSelectorUri[1-1;2-2];$RangeSelectorPropertySuiteUri[1-1]")
+      TestJson.obj("query" -> s"$RangeSelectorUri[1-1;2-2];$RangeSelectorPropertySuiteUri[1-1]")
     )
     val results = res("results").arr.toList
     assertEquals(results.size, 3)

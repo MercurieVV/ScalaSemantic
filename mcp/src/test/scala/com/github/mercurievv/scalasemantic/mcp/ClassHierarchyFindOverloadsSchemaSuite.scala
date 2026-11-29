@@ -2,7 +2,7 @@ package com.github.mercurievv.scalasemantic.mcp
 
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import com.github.mercurievv.scalasemantic.wire.api.*
 import io.circe.Json
@@ -20,8 +20,8 @@ class ClassHierarchyFindOverloadsSchemaSuite extends munit.FunSuite:
   private val tools: List[Tool] =
     Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
   private def tool(name: String): Tool = tools.find(_.name == name).getOrElse(fail(s"no $name"))
-  private def call(name: String, args: (String, J.V)*): Json =
-    tool(name).run(J.obj(args*))
+  private def call(name: String, args: (String, TestJson.V)*): Json =
+    tool(name).run(TestJson.obj(args*))
   private def schemaOf(name: String): Json =
     tool(name).outputSchema.getOrElse(fail(s"$name has no outputSchema"))
   private def conforms(name: String, res: Json): Unit =
@@ -47,8 +47,8 @@ class ClassHierarchyFindOverloadsSchemaSuite extends munit.FunSuite:
       s("oneOf").arr.toList.map(_("required").arr.toList.map(_.str).toSet).toSet,
       Set(Set("symbol", "name"), Set("symbol", "found"), Set("candidates", "note"))
     )
-    assert(!J.write(s).contains("$ref"))
-    println(s"class_hierarchy outputSchema: ${J.write(s).length} chars")
+    assert(!TestJson.write(s).contains("$ref"))
+    println(s"class_hierarchy outputSchema: ${TestJson.write(s).length} chars")
 
   test("class_hierarchy: default answer lists parents and known subtypes as display names"):
     val res = call("class_hierarchy", "symbol" -> Lookup)
@@ -66,7 +66,7 @@ class ClassHierarchyFindOverloadsSchemaSuite extends munit.FunSuite:
     conforms("class_hierarchy", res)
 
   test("class_hierarchy: `include` trims sections"):
-    val res = call("class_hierarchy", "symbol" -> Lookup, "include" -> J.arr("parents"))
+    val res = call("class_hierarchy", "symbol" -> Lookup, "include" -> TestJson.arr("parents"))
     assert(res.obj.contains("parents") && !res.obj.contains("knownSubtypes"))
     assert(!res.obj.contains("linearization"))
     conforms("class_hierarchy", res)
@@ -93,7 +93,7 @@ class ClassHierarchyFindOverloadsSchemaSuite extends munit.FunSuite:
       s("oneOf").arr.toList
         .exists(_("required").arr.toList.map(_.str).toSet == Set("name", "overloads"))
     )
-    println(s"find_overloads outputSchema: ${J.write(s).length} chars")
+    println(s"find_overloads outputSchema: ${TestJson.write(s).length} chars")
 
   test("find_overloads: lists every overload as a rendered signature"):
     val res = call("find_overloads", "symbol" -> Overloaded)

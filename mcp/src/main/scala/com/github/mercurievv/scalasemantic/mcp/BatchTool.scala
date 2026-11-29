@@ -60,7 +60,7 @@ object BatchTool:
         tool <-
           if name == "batch" then Left("batch cannot call batch")
           else byName.get(name).toRight(s"unknown tool '$name'")
-        args <- resolveRefs(call.asObject.flatMap(_("args")).getOrElse(J.obj()), done)
+        args <- resolveRefs(call.asObject.flatMap(_("args")).getOrElse(Json.obj()), done)
         result <- Try(
           ResultShaping.shape(ResultShaping.specOf(tool, args), tool.run(args))
         ).toEither.left
@@ -83,14 +83,14 @@ object BatchTool:
       _ => Right(v),
       _ => Right(v),
       _ => Right(v),
-      items => sequence(items.toList.map(resolveRefs(_, done))).map(J.arrOf(_)),
+      items => sequence(items.toList.map(resolveRefs(_, done))).map(Json.fromValues(_)),
       o =>
         o.toList match
           case ("$ref", ref) :: Nil =>
             ref.asString.toRight("$ref must be a string").flatMap(resolvePath(_, done))
           case fields =>
             sequence(fields.map((k, x) => resolveRefs(x, done).map(k -> _)))
-              .map(J.objOf(_))
+              .map(Json.fromFields(_))
     )
 
   /** `"2.symbols.0.symbol"`: the result of call 2, then key `symbols`, position 0, key `symbol`. */

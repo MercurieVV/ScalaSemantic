@@ -1,8 +1,10 @@
 package com.github.mercurievv.scalasemantic
 
-import com.github.mercurievv.scalasemantic.mcp.J
 import com.github.mercurievv.scalasemantic.mcp.Mcp
+import com.github.mercurievv.scalasemantic.mcp.protocol.JsonText
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
+
+import io.circe.parser
 
 import java.nio.file.Path
 
@@ -32,13 +34,14 @@ private[scalasemantic] def callTool(args: Seq[String]): Unit =
   val _ = flags
   (positional.lift(0), positional.lift(1)) match
     case (Some(tool), Some(argsJson)) =>
-      Mcp.callOnce(
-        positional.lift(2).getOrElse("."),
-        positional.lift(3),
-        tool,
-        J.read(argsJson)
-      ) match
-        case Right(result) => println(J.write(result, indent = 2))
+      parser
+        .parse(argsJson)
+        .left
+        .map(e => s"$tool: arguments are not JSON: ${e.getMessage}")
+        .flatMap(args =>
+          Mcp.callOnce(positional.lift(2).getOrElse("."), positional.lift(3), tool, args)
+        ) match
+        case Right(result) => println(JsonText.pretty(result))
         case Left(err)     =>
           System.err.println(err)
           sys.exit(1)

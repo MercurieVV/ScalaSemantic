@@ -1,6 +1,6 @@
 package com.github.mercurievv.scalasemantic.mcp
 
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
 import io.circe.Json
 
 import java.nio.file.Files
@@ -113,7 +113,7 @@ class TokenLiveMetricsSuite extends munit.FunSuite:
     else rounded((baselineMean - toolMean) * 100.0 / baselineMean)
 
   private def runJson(run: RunTokens): Json =
-    J.obj(
+    TestJson.obj(
       "run" -> run.run,
       "inputTokens" -> run.inputTokens,
       "outputTokens" -> run.outputTokens,
@@ -122,8 +122,8 @@ class TokenLiveMetricsSuite extends munit.FunSuite:
     )
 
   private def statsJson(stats: Stats): Json =
-    J.obj(
-      "runs" -> J.arrOf(stats.runs.map(runJson)),
+    TestJson.obj(
+      "runs" -> TestJson.arrOf(stats.runs.map(runJson)),
       "meanTokens" -> stats.meanTokens,
       "medianTokens" -> stats.medianTokens,
       "variance" -> stats.variance,
@@ -133,13 +133,13 @@ class TokenLiveMetricsSuite extends munit.FunSuite:
     )
 
   private def aggregate(rawText: String): String =
-    val raw = J.read(rawText)
+    val raw = TestJson.read(rawText)
     val measurements = parseMeasurements(raw)
     val rows = measurements.sortBy(m => (m.id, m.engine)).map { measurement =>
       val withMcp = armStats(measurement, "with-mcp")
       val withoutMcp = armStats(measurement, "without-mcp")
       val delta = rounded(withoutMcp.meanTokens - withMcp.meanTokens)
-      J.obj(
+      TestJson.obj(
         "id" -> measurement.id,
         "query" -> measurement.query,
         "tool" -> measurement.tool,
@@ -159,21 +159,23 @@ class TokenLiveMetricsSuite extends munit.FunSuite:
       rows.map(row => row("withoutMcp")("meanTokens").num).sum
     )
     val delta = rounded(withoutTotal - withTotal)
-    J.obj(
-      "schemaVersion" -> 1,
-      "measurement" -> "end-to-end-agent-context",
-      "source" -> raw("source"),
-      "summary" -> J.obj(
-        "measurementCount" -> rows.size,
-        "taskCount" -> rows.map(_("id").str).distinct.size,
-        "engineCount" -> rows.map(_("engine").str).distinct.size,
-        "toolMeanTokens" -> withTotal,
-        "baselineMeanTokens" -> withoutTotal,
-        "tokenDelta" -> delta,
-        "savingsPercent" -> savingsPercent(withoutTotal, withTotal)
-      ),
-      "measurements" -> J.arrOf(rows)
-    ).pretty + "\n"
+    TestJson
+      .obj(
+        "schemaVersion" -> 1,
+        "measurement" -> "end-to-end-agent-context",
+        "source" -> raw("source"),
+        "summary" -> TestJson.obj(
+          "measurementCount" -> rows.size,
+          "taskCount" -> rows.map(_("id").str).distinct.size,
+          "engineCount" -> rows.map(_("engine").str).distinct.size,
+          "toolMeanTokens" -> withTotal,
+          "baselineMeanTokens" -> withoutTotal,
+          "tokenDelta" -> delta,
+          "savingsPercent" -> savingsPercent(withoutTotal, withTotal)
+        ),
+        "measurements" -> TestJson.arrOf(rows)
+      )
+      .pretty + "\n"
 
   test("live token metrics sample aggregate matches raw run fixture") {
     val generated = aggregate(Files.readString(runsPath).nn)

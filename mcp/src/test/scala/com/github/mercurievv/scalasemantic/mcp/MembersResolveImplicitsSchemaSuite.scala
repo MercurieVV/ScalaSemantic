@@ -2,7 +2,7 @@ package com.github.mercurievv.scalasemantic.mcp
 
 import com.github.mercurievv.scalasemantic.analysis.AnalysisContext
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.mcp.JOps.*
+import com.github.mercurievv.scalasemantic.mcp.TestJsonOps.*
 import com.github.mercurievv.scalasemantic.semanticdb.SemanticIndex
 import com.github.mercurievv.scalasemantic.wire.api.*
 import io.circe.Json
@@ -19,8 +19,8 @@ class MembersResolveImplicitsSchemaSuite extends munit.FunSuite:
   private val tools: List[Tool] =
     Mcp.toolsFor(Analyzer(AnalysisContext(SemanticIndex.fromProject("."))), root)
   private def tool(name: String): Tool = tools.find(_.name == name).getOrElse(fail(s"no $name"))
-  private def call(name: String, args: (String, J.V)*): Json =
-    tool(name).run(J.obj(args*))
+  private def call(name: String, args: (String, TestJson.V)*): Json =
+    tool(name).run(TestJson.obj(args*))
   private def schemaOf(name: String): Json =
     tool(name).outputSchema.getOrElse(fail(s"$name has no outputSchema"))
   private def conforms(name: String, res: Json): Unit =
@@ -37,8 +37,8 @@ class MembersResolveImplicitsSchemaSuite extends munit.FunSuite:
       s("oneOf").arr.toList.map(_("required").arr.toList.map(_.str).toSet).toSet,
       Set(Set("symbol", "name"), Set("symbol", "found"), Set("candidates", "note"))
     )
-    assert(!J.write(s).contains("$ref"))
-    println(s"members outputSchema: ${J.write(s).length} chars")
+    assert(!TestJson.write(s).contains("$ref"))
+    println(s"members outputSchema: ${TestJson.write(s).length} chars")
 
   test("members: default — declared entries are bare names"):
     val res = call("members", "symbol" -> LookupType)
@@ -67,7 +67,7 @@ class MembersResolveImplicitsSchemaSuite extends munit.FunSuite:
     assertEquals(TypedTool.encode(brief).obj.keySet.toSet, Set("name", "from"))
 
   test("members: `include` trims sections"):
-    val res = call("members", "symbol" -> LookupType, "include" -> J.arr("declared"))
+    val res = call("members", "symbol" -> LookupType, "include" -> TestJson.arr("declared"))
     assert(res.obj.contains("declared") && !res.obj.contains("inherited"))
     conforms("members", res)
 
@@ -87,8 +87,8 @@ class MembersResolveImplicitsSchemaSuite extends munit.FunSuite:
   test("resolve_implicits: schema requires type + candidates; `chosen` optional"):
     val s = schemaOf("resolve_implicits")
     assertEquals(s("required").arr.toList.map(_.str).toSet, Set("type", "candidates"))
-    assert(!J.write(s).contains("$ref"))
-    println(s"resolve_implicits outputSchema: ${J.write(s).length} chars")
+    assert(!TestJson.write(s).contains("$ref"))
+    println(s"resolve_implicits outputSchema: ${TestJson.write(s).length} chars")
 
   test("resolve_implicits: lists the given definitions producing a type"):
     val res = call("resolve_implicits", "type" -> "io/circe/Encoder#")
