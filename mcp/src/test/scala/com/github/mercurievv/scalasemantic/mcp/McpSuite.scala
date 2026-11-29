@@ -233,9 +233,10 @@ class McpSuite extends munit.FunSuite:
     assert(r("result")("tools").arr.forall(_("inputSchema")("type").str == "object"))
   }
 
-  test("tools/list order unchanged") {
-    // Captured from the pre-split McpTools.all + server tools: a client's tool list must not
-    // reshuffle when tool construction moves between files.
+  test("tools/list order") {
+    // Analysis tools grouped by service (Symbol, Implicit, Source, CallGraph, Plan, Structure — the
+    // ToolRegistry.all concatenation order), then the server tools. Pinned so a reshuffle is a
+    // reviewed change, not an accident.
     val r = McpServer.handle(req("tools/list", TestJson.obj()), tools).get
     val names = r("result")("tools").arr.map(_("name").str).toList
     val expected = List(
@@ -247,26 +248,26 @@ class McpSuite extends munit.FunSuite:
       "members",
       "type_at_position",
       "resolve_references",
-      "literal_tokens",
-      "contract_clauses",
-      "hole_context",
       "resolve_implicits",
       "trace_implicit_chain",
-      "call_path",
-      "method_call_hierarchy",
-      "structure",
       "document_outline",
       "annotated_source",
       "symbol_source",
       "source_around_position",
+      "search_text",
+      "source_ranges",
+      "call_path",
+      "method_call_hierarchy",
+      "value_flow",
       "rename_plan",
       "batch_rename_plan",
       "move_plan",
       "extract_method_plan",
-      "search_text",
-      "value_flow",
+      "literal_tokens",
+      "contract_clauses",
+      "hole_context",
+      "structure",
       "smart_code_duplications",
-      "source_ranges",
       "set_workspace_root",
       "get_workspace_root",
       "refresh_workspace",

@@ -10,6 +10,7 @@ import com.github.mercurievv.scalasemantic.analysis.symbols.SymbolService
 import com.github.mercurievv.scalasemantic.model.InputTypes.*
 
 import java.net.URI
+import java.nio.file.Path
 
 /** The semantic query engine: turns a [[SemanticIndex]] into the result models that back the MCP
   * tools.
@@ -83,3 +84,11 @@ final class Analyzer(val ctx: AnalysisContext):
     */
   def bufferOnly(fileUri: URI, code: String, docUri: String): Option[Analyzer] =
     ctx.bufferOnly(fileUri, code, docUri).map(Analyzer(_))
+
+  /** PC-only: the analyzer that answers about `uri` when the compiled index does not hold it — a
+    * typecheck of the on-disk text under `root`. `None` when the index holds the document, or when
+    * no fallback is possible (see [[SourceContext.unindexedFallback]]: the file must exist and a PC
+    * backend must be available); a `Some` answer is PC-derived and should be marked `pcFallback`.
+    */
+  def unindexedFallback(root: Path, uri: DocumentUri): Option[Analyzer] =
+    SourceContext.unindexedFallback(ctx, root, uri).map(Analyzer(_))

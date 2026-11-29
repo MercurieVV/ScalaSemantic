@@ -32,8 +32,8 @@ final case class Reference(
   *
   * There is deliberately no `pcFallback` here: whether the answer came from a weaker backend is a
   * fact about how the SERVER obtained the text (on-disk vs `source` argument), not about the
-  * analysis, so the MCP layer appends that field to the written object
-  * (`McpTools.pcFallbackFields`, the same convention `hole_context` and `source_ranges` use).
+  * analysis, so the API layer wraps the answer in `wire.api.PcFallback` (the same convention
+  * `hole_context` and `source_ranges` use).
   */
 final case class FileReferences(
     uri: String,

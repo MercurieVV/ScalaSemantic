@@ -13,7 +13,7 @@ import com.github.mercurievv.scalasemantic.wire.AnalysisCodecs.given
 import com.github.mercurievv.scalasemantic.wire.api
 import com.github.mercurievv.scalasemantic.wire.api.*
 import cats.syntax.all.*
-import ToolResults.{toolDef, round2, round3, noSourceError}
+import ToolResults.{toolDef, round3, noSourceError}
 
 /** The structure tools: module/symbol dependency metrics and cycles, code duplication, and the
   * per-file literal, contract-clause and typed-hole views (engine side: `StructureService`).
@@ -250,3 +250,5 @@ private[mcp] object StructureTools:
       else s"  $from --> $to"
     }
     ("graph TD" :: lines).mkString("\n")
+
+  private def round2(d: Double): Double = math.round(d * 100.0) / 100.0

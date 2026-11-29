@@ -1,7 +1,6 @@
 package com.github.mercurievv.scalasemantic.analysis.symbols
 
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
-import com.github.mercurievv.scalasemantic.analysis.source.SourceContext
 import com.github.mercurievv.scalasemantic.model.*
 import com.github.mercurievv.scalasemantic.model.InputTypes.*
 
@@ -162,7 +161,7 @@ object SymbolResolution:
     * typecheck of the on-disk text when a PC backend is available.
     */
   private def outlineOf(az: Analyzer, root: Path, uri: DocumentUri): Option[List[OutlineEntry]] =
-    SourceContext.unindexedFallback(az.ctx, root, uri).fold(az)(Analyzer(_)).source.outline(uri)
+    az.unindexedFallback(root, uri).getOrElse(az).source.outline(uri)
 
   /** Why a value that is no file path is not a `wanted` symbol: no symbol at all, a symbol the
     * index does not hold, or a symbol of another kind.

@@ -51,7 +51,7 @@ private[mcp] object SourceTools:
               a.source.flatMap(src => az.bufferOnly(root.resolve(uri.value).toUri, src, uri.value))
             val autoFallback =
               if explicit.isDefined then None
-              else SourceContext.unindexedFallback(az.ctx, root, uri).map(Analyzer(_))
+              else az.unindexedFallback(root, uri)
             val engine = explicit.orElse(autoFallback).getOrElse(az)
             val hint = autoFallback.map(_ => PcFallback.hint(uri.value))
             val narrowed =

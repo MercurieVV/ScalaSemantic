@@ -3,6 +3,7 @@ package tools
 
 import com.github.mercurievv.scalasemantic.analysis.Analyzer
 import com.github.mercurievv.scalasemantic.model.SourceCoverage
+import io.circe.Json
 
 /** The analysis tools exposed over MCP, with token-lean JSON rendering.
   *
@@ -33,55 +34,20 @@ object ToolRegistry:
   // method, but those still lived on ONE class and the next mutant hit the per-CLASS cap ("Class
   // too large"). Separate objects (separate class files) give each group its own budget.
 
-  /** The `tools/list` order: the registration order from before the per-service split, kept so a
-    * client's tool list does not reshuffle. A tool missing here sorts last.
-    */
-  private val Order: Map[String, Int] = List(
-    "find_symbol",
-    "find_usages",
-    "method_signature",
-    "class_hierarchy",
-    "find_overloads",
-    "members",
-    "type_at_position",
-    "resolve_references",
-    "literal_tokens",
-    "contract_clauses",
-    "hole_context",
-    "resolve_implicits",
-    "trace_implicit_chain",
-    "call_path",
-    "method_call_hierarchy",
-    "structure",
-    "document_outline",
-    "annotated_source",
-    "symbol_source",
-    "source_around_position",
-    "rename_plan",
-    "batch_rename_plan",
-    "move_plan",
-    "extract_method_plan",
-    "search_text",
-    "value_flow",
-    "smart_code_duplications",
-    "source_ranges"
-  ).zipWithIndex.toMap
-
   def all(
       az: Analyzer,
       root: java.nio.file.Path = java.nio.file.Paths.get("."),
       coverage: SourceCoverage = SourceCoverage.empty
   ): List[Tool] =
     val base =
-      (SymbolTools.tools(az, root) ++ ImplicitTools.tools(az) ++ SourceTools.tools(az, root) ++
-        CallGraphTools.tools(az) ++ PlanTools.tools(az, root) ++
-        StructureTools.tools(az, root)).sortBy(t => Order.getOrElse(t.name, Order.size))
+      SymbolTools.tools(az, root) ++ ImplicitTools.tools(az) ++ SourceTools.tools(az, root) ++
+        CallGraphTools.tools(az) ++ PlanTools.tools(az, root) ++ StructureTools.tools(az, root)
     // A partially indexed project answers "0 results" for symbols it simply never saw, which is
     // byte-identical to "this does not exist" — the evidence a "nothing uses it, delete it"
     // decision rests on. Say so on the empty answers themselves (#291).
     val tools =
       if coverage.partial then
-        base.map(t => t.copy(run = a => ToolResults.withCoverageHint(coverage)(t.run(a))))
+        base.map(t => t.copy(run = a => withCoverageHint(coverage)(t.run(a))))
       else base
     // The disk index being empty means SemanticDB was never emitted/compiled for this project —
     // every index-only/overlay tool will otherwise return misleadingly plain "no results" JSON that
@@ -93,6 +59,40 @@ object ToolRegistry:
     if az.isIndexEmpty then
       tools.map(t =>
         if t.name == "type_at_position" then t
-        else t.copy(run = a => ToolResults.withEmptyIndexHint(t.run(a)))
+        else t.copy(run = a => withEmptyIndexHint(t.run(a)))
       )
     else tools
+
+  private val EmptyIndexHint =
+    "SemanticDB index is empty (no *.semanticdb files found) — this project likely has not been " +
+      "compiled with SemanticDB enabled yet. See the Integration doc's \"Prerequisite\" section for " +
+      "how to enable it for your build tool (sbt/Mill/Gradle/scalac), then recompile. If you cannot " +
+      "run the build yourself (e.g. a restricted session), call refresh_workspace with compile=true " +
+      "to have the server detect and run it for you; failing that, document_outline / " +
+      "annotated_source / type_at_position with the current file text passed as `source` answer " +
+      "from the presentation compiler alone and need no persistent index."
+
+  private def withEmptyIndexHint(v: Json): Json =
+    v.mapObject(_.add("indexEmptyHint", Json.fromString(EmptyIndexHint)))
+
+  /** A result is "empty" when it reports nothing found — the shape that a coverage gap and a
+    * genuine absence produce identically.
+    */
+  private def isEmptyResult(v: Json): Boolean = v.asObject.exists: o =>
+    def num(k: String) = o(k).flatMap(_.asNumber).map(_.toDouble)
+    num("count").contains(0.0) || num("referenceCount").contains(0.0) ||
+    o("found").contains(Json.False)
+
+  private def coverageHint(c: SourceCoverage): String =
+    s"0 results, but ${c.sources - c.indexed} of ${c.sources} Scala source files are not in the " +
+      "index — this may be a coverage gap rather than an absence. Check that the build compiles " +
+      "the scope this symbol lives in; for scala-cli, test sources need `--test`: " +
+      "`scala-cli compile . --test --semanticdb --semanticdb-sourceroot . " +
+      "--semanticdb-targetroot .semanticdb`. Call get_workspace_root for the unindexed file list, " +
+      "or refresh_workspace with compile=true to have the server compile the scope itself."
+
+  private def withCoverageHint(c: SourceCoverage)(v: Json): Json =
+    v.asObject match
+      case Some(o) if isEmptyResult(v) =>
+        Json.fromJsonObject(o.add("coverageHint", Json.fromString(coverageHint(c))))
+      case _ => v

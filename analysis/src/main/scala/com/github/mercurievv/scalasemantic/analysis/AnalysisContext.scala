@@ -78,7 +78,7 @@ object ProjectIndex:
       root: String,
       pool: Option[PcBackendPool] = None
   ): AnalysisContext =
-    AnalysisContext(SemanticIndex.fromProject(root), pcSelector = pool.map(p => p.backendFor))
+    AnalysisContext(SemanticIndex.fromProject(root), pcSelector = pool.map(_.backendFor))
 
   /** A context over exactly the `*.semanticdb` files under `dirs` (no project-layout discovery),
     * e.g. an index directory handed to the tool CLI.

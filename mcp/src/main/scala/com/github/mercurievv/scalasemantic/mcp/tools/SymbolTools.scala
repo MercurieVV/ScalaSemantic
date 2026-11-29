@@ -292,7 +292,7 @@ private[mcp] object SymbolTools:
             val (engine, pcFallback) = a.source match
               case Some(src) =>
                 (az.bufferOnly(root.resolve(uri.value).toUri, src, uri.value).getOrElse(az), false)
-              case None => outlineEngine(az, root, uri)
+              case None => az.unindexedFallback(root, uri).fold((az, false))((_, true))
             val hint = Option.when(pcFallback)(PcFallback.hint(uri.value))
             engine.symbols
               .typeAtPosition(uri, pos)
@@ -383,18 +383,6 @@ private[mcp] object SymbolTools:
         }
       )
     )
-
-  /** The analyzer that can answer about `uri`: the compiled index when it holds the document,
-    * otherwise a PC-only typecheck of the on-disk text (see [[SourceContext.unindexedFallback]]:
-    * file must exist AND a PC backend must be available). The `usedPcFallback` flag tells the
-    * caller to mark the answer as PC-derived.
-    */
-  private def outlineEngine(
-      az: Analyzer,
-      root: java.nio.file.Path,
-      uri: DocumentUri
-  ): (Analyzer, Boolean) =
-    SourceContext.unindexedFallback(az.ctx, root, uri).fold((az, false))(c => (Analyzer(c), true))
 
   /** Which sections to return: all when `include` is absent, else exactly the listed ones. */
   private def includeWant(include: Option[List[String]]): String => Boolean =

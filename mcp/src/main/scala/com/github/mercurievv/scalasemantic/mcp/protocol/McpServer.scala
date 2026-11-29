@@ -7,11 +7,11 @@ import com.github.mercurievv.scalasemantic.mcp.BatchTool
 import com.github.mercurievv.scalasemantic.mcp.Logging
 import com.github.mercurievv.scalasemantic.mcp.Logging.LogConfig
 import com.github.mercurievv.scalasemantic.mcp.McpState
-import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
 import com.github.mercurievv.scalasemantic.mcp.OutputSchemaResources
 import com.github.mercurievv.scalasemantic.mcp.ResultShaping
 import com.github.mercurievv.scalasemantic.mcp.ServerState
 import com.github.mercurievv.scalasemantic.mcp.Tool
+import com.github.mercurievv.scalasemantic.mcp.tools.ToolRegistry
 import com.github.mercurievv.scalasemantic.mcp.workspace.WorkspaceTools
 import com.github.mercurievv.scalasemantic.model.SourceCoverage
 import io.circe.Json

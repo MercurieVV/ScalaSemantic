@@ -39,7 +39,7 @@ class AnalyzerTypeAliasSuite extends munit.FunSuite:
       es.flatMap(e => e :: flatten(e.children))
     flatten(top).filter(_.kind == SymbolKind.Type).map(e => e.name -> e.signature).sorted
 
-  private val graphMetrics = typeEntries("analysis/graph/GraphMetrics.scala")
+  private val graphMetrics = typeEntries("analysis/structure/GraphMetrics.scala")
   private val inputTypes = typeEntries("model/InputTypes.scala")
 
   test("plain alias renders its right-hand side"):
