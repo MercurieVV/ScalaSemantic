@@ -13,7 +13,8 @@ val head = """.*\[error\] (\S+\.scala):(\d+):\d+\s*$""".r
 
 def build(): List[String] =
   val out = new StringBuilder
-  Process(Seq("./mill", target), new java.io.File(repo)).!(ProcessLogger(l => out.append(l).append('\n'), l => out.append(l).append('\n')))
+  Process(Seq("./mill", target), new java.io.File(repo))
+    .!(ProcessLogger(l => out.append(l).append('\n'), l => out.append(l).append('\n')))
   ansi.replaceAllIn(out.toString, "").linesIterator.toList
 
 var round = 0
@@ -21,7 +22,10 @@ var done = false
 while !done && round < 25 do
   round += 1
   val ls = build()
-  val unused = ls.zipWithIndex.collect { case (head(f, n), i) if ls.slice(i + 1, i + 6).exists(_.trim.endsWith("unused import")) => (f, n.toInt) }.distinct
+  val unused = ls.zipWithIndex.collect {
+    case (head(f, n), i) if ls.slice(i + 1, i + 6).exists(_.trim.endsWith("unused import")) =>
+      (f, n.toInt)
+  }.distinct
   if unused.isEmpty then
     val errs = ls.count(_.contains("[error]"))
     println(s"round $round: no unused-import errors left; other error lines: $errs")
