@@ -1,7 +1,7 @@
 #!/usr/bin/env scala-cli
 
 //> using scala 3.8.4
-//> using dep com.lihaoyi::upickle::3.1.0
+//> using dep com.lihaoyi::upickle::3.1.4
 
 import java.io.File
 import java.nio.file.*
